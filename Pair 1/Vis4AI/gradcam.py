@@ -9,8 +9,8 @@ Red = this region pushes CLIP towards that label, blue = little influence.
 
 Reads the photos from cache_at_au (written by Prediction explorer.py) and
 saves the images to gradcam_output/<labels>/, next to this script.
-Next to each image it also saves the heatmap numbers (same name, .npy):
-one 224 x 224 array per label, values 0..1, in the order of LABELS.
+Next to each image it also saves the heatmap numbers (same name, .npy): CLIP's
+7 x 7 grid per label, before it is blown up; values 0..1, in the order of LABELS.
 Photos that already have both files are skipped, so you can stop and continue later.
 """
 
@@ -50,7 +50,7 @@ def add_gradcam_hook(model):
 
 
 def gradcam(model, proc, store, image, label_index):
-    """Heatmap (224 x 224, values 0..1) for one label, plus CLIP's probabilities."""
+    """Heatmap (224 x 224, values 0..1) for one label, plus CLIP's probabilities and the 7 x 7 grid."""
     texts = [TEMPLATE.format(label) for label in LABELS]
     inputs = proc(text=texts, images=image, return_tensors="pt", padding=True)
 
@@ -65,12 +65,13 @@ def gradcam(model, proc, store, image, label_index):
 
     side = int(cam.numel() ** 0.5)  # 49 patches -> 7 x 7 grid
     cam = cam.reshape(1, 1, side, side)
+    grid = cam[0, 0] / (cam.max() + 1e-8)   # the 7 x 7 grid itself, values 0..1
     size = inputs["pixel_values"].shape[-2:]
     cam = F.interpolate(cam, size=size, mode="bilinear", align_corners=False)[0, 0]
     cam = cam / (cam.max() + 1e-8)
 
     probs = out.logits_per_image.softmax(dim=-1)[0].tolist()
-    return cam.detach().numpy(), probs, inputs["pixel_values"][0]
+    return cam.detach().numpy(), probs, inputs["pixel_values"][0], grid.detach().numpy()
 
 
 def to_image(pixel_values, proc):
@@ -100,7 +101,7 @@ def plot_photo(model, proc, store, m):
     axes[0].imshow(seen)
     axes[0].set_title(f"True: {m['country']}\n{m['file']}", fontsize=10, color=COLORS[m["country"]], fontweight="bold")
 
-    for ax, label, (cam, _, _), p in zip(axes[1:], LABELS, cams, probs):
+    for ax, label, (cam, _, _, _), p in zip(axes[1:], LABELS, cams, probs):
         ax.imshow(seen)
         ax.imshow(cam, cmap="jet", alpha=0.45)
         winner = p == max(probs)
@@ -110,7 +111,7 @@ def plot_photo(model, proc, store, m):
         ax.axis("off")
 
     plt.tight_layout()
-    heatmaps = np.stack([cam for cam, _, _ in cams])   # (labels, 224, 224)
+    heatmaps = np.stack([grid for _, _, _, grid in cams])   # (labels, 7, 7)
     return fig, heatmaps
 
 
