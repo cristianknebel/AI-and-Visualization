@@ -7,6 +7,8 @@ toy commits
 
 import numpy as np
 import matplotlib.pyplot as plt
+import json
+from collections import Counter
 
 heatmaps = (np
             .load("gradcam_output/Austria_Australia/gradcam_Australia_test_000.npy"))
@@ -32,3 +34,10 @@ axes[1].set_title("Australia")
 fig.colorbar(im, ax=axes)
 
 plt.show()
+
+meta = json.load(open("../AI4Vis/cache_at_au/meta.json"))
+print(len(meta))
+print(meta[0])
+print(meta[0]["country"])
+print(Counter([m["country"] for m in meta]))   # Austria 250, Australia 250
+print(Counter([m["split"] for m in meta]))     # train 300, test 200
