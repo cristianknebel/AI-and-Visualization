@@ -9,6 +9,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import json
 from collections import Counter
+from pathlib import Path
 
 heatmaps = (np
             .load("gradcam_output/Austria_Australia/gradcam_Australia_test_000.npy"))
@@ -41,3 +42,12 @@ print(meta[0])
 print(meta[0]["country"])
 print(Counter([m["country"] for m in meta]))   # Austria 250, Australia 250
 print(Counter([m["split"] for m in meta]))     # train 300, test 200
+
+base = Path("gradcam_output/Austria_Australia")
+names = [m['file'].replace('.jpg', '.npy') for m in meta]
+maps = np.stack([np.load(base / f"gradcam_{n}") for n in names])
+print(maps.shape)
+
+i = names.index("Australia_test_000.npy")
+print(np.array_equal(maps[i], heatmaps))
+
