@@ -25,7 +25,7 @@ from transformers import CLIPModel, CLIPProcessor
 from PIL import Image
 
 # Settings
-CACHE = Path(r"C:\Users\crist\Desktop\JKU courses\Semester 5\AI-and-Visualization\Pair 1\AI4Vis\cache_at_au")
+CACHE = Path(__file__).parent.parent / "AI4Vis" / "cache_at_au"
 MODEL_NAME = "openai/clip-vit-base-patch32"
 TEMPLATE = "a photo i took in {}."
 LABELS = ["Austria", "Australia"]   # or ["Österreich", "Australien"], ["Österreich", "Australia"]
