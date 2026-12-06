@@ -15,12 +15,17 @@ from sklearn.cluster import SpectralClustering
 
 # Settings
 DEBUG = True  # Set to False to hide debug messages.
+SHOW_SAMPLE = False
+USE_FAKE_DATA = True
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(message)s")
 log = logging.getLogger("spray")
 log.setLevel(logging.DEBUG if DEBUG else logging.INFO)  # Only changes this logger.
 
-sample_heatmaps = np.load("gradcam_output/Austria_Australia/gradcam_Australia_test_000.npy")
+base_dir = Path(__file__).parent if "__file__" in globals() else Path.cwd()
+sample_heatmaps = np.load(
+    base_dir / "gradcam_output/Austria_Australia/gradcam_Australia_test_000.npy"
+)
 sample_shape = sample_heatmaps.shape
 min_value = sample_heatmaps.min()
 max_value = sample_heatmaps.max()
@@ -34,16 +39,16 @@ if sample_shape != (2, 7, 7) or min_value < 0 or max_value > 1:
 austria_map = sample_heatmaps[0]
 australia_map = sample_heatmaps[1]
 
-fig, axes = plt.subplots(1, 2)
-axes[0].imshow(austria_map, cmap="jet")
-image = axes[1].imshow(australia_map, cmap="jet")
-axes[0].set_title("Austria")
-axes[1].set_title("Australia")
-fig.colorbar(image, ax=axes)
+if SHOW_SAMPLE:
+    fig, axes = plt.subplots(1, 2)
+    axes[0].imshow(austria_map, cmap="jet")
+    image = axes[1].imshow(australia_map, cmap="jet")
+    axes[0].set_title("Austria")
+    axes[1].set_title("Australia")
+    fig.colorbar(image, ax=axes)
+    plt.show()
 
-plt.show()
-
-with open("../AI4Vis/cache_at_au/meta.json", encoding="utf-8") as metadata_file:
+with open(base_dir / "../AI4Vis/cache_at_au/meta.json", encoding="utf-8") as metadata_file:
     metadata = json.load(metadata_file)
 log.info(f"meta: {len(metadata)} photos")
 log.debug(f"first entry: {metadata[0]}")
@@ -57,7 +62,7 @@ if (
 ):
     log.warning("meta: expected 500 photos, 250 per country, 300 train / 200 test")
 
-heatmap_dir = Path("gradcam_output/Austria_Australia")
+heatmap_dir = base_dir / "gradcam_output/Austria_Australia"
 heatmap_names = [photo["file"].replace(".jpg", ".npy") for photo in metadata]
 heatmaps = np.stack(
     [np.load(heatmap_dir / f"gradcam_{name}") for name in heatmap_names]
@@ -93,15 +98,16 @@ rng = np.random.default_rng(0)
 spots = [(0, 0), (2, 2), (4, 4)]  # top-left corner of each spot
 maps_per_group = 30
 heatmap_shape = (7, 7)
-synthetic_maps, group_labels = [], []
-for group, (row, col) in enumerate(spots):
+synthetic_maps, true_groups = [], []
+for true_group, (row, col) in enumerate(spots):
     for _ in range(maps_per_group):
-        group_labels.append(group)
+        true_groups.append(true_group)
         grid = rng.uniform(0, 0.1, size=heatmap_shape)
         heat_grid = grid.copy()
         heat_grid[row:row + 3, col:col + 3] += 1
         log.debug(
-            f"fake map {len(synthetic_maps):2d} | group {group} | spot at ({row}, {col}) | "
+            f"fake map {len(synthetic_maps):2d} | true group {true_group} | "
+            f"spot at ({row}, {col}) | "
             f"values {heat_grid.min():.3f}..{heat_grid.max():.3f}"
         )
         # The chosen 3x3 spot should contain the added signal.
@@ -112,9 +118,9 @@ synthetic_maps = np.array(synthetic_maps)
 # The maps should match the expected count and grid size.
 assert synthetic_maps.shape == (len(spots) * maps_per_group, *heatmap_shape)
 # There should be one label for every generated map.
-assert len(group_labels) == len(synthetic_maps)
-# Each group should have the requested number of maps.
-assert Counter(group_labels) == {group: maps_per_group for group in range(len(spots))}
+assert len(true_groups) == len(synthetic_maps)
+# Each true group should have the requested number of maps.
+assert Counter(true_groups) == {true_group: maps_per_group for true_group in range(len(spots))}
 # Generated map values should be finite.
 assert np.all(np.isfinite(synthetic_maps))
 log.info(
@@ -124,8 +130,26 @@ log.info(
 log.debug(f"first fake map:\n{synthetic_maps[0].round(2)}")
 
 # normalize heatmaps
-map_sums = synthetic_maps.sum(axis=(1, 2), keepdims=True)
-normalized_maps = synthetic_maps / map_sums
+if USE_FAKE_DATA:
+    maps_to_cluster = synthetic_maps
+else:
+    if heatmaps.shape[1:] != (2, *heatmap_shape):
+        raise ValueError(f"expected real maps shaped (photos, 2, {heatmap_shape}), got {heatmaps.shape}")
+    maps_to_cluster = heatmaps.reshape(-1, *heatmap_shape)
+    nonempty_maps = maps_to_cluster.sum(axis=(1, 2)) > 0
+    empty_map_count = int((~nonempty_maps).sum())
+    if empty_map_count:
+        log.warning(f"excluding {empty_map_count} all-zero real maps before normalization")
+        maps_to_cluster = maps_to_cluster[nonempty_maps]
+    true_groups = None
+
+# Maps should keep their original grid size and contain at least one entry.
+assert maps_to_cluster.shape[1:] == heatmap_shape
+assert len(maps_to_cluster) > 0
+map_sums = maps_to_cluster.sum(axis=(1, 2), keepdims=True)
+# Normalizing should not divide by zero or produce invalid values.
+assert np.all(map_sums > 0)
+normalized_maps = maps_to_cluster / map_sums
 # Normalizing should not produce invalid values.
 assert np.all(np.isfinite(normalized_maps))
 # Every normalized map should have a total value of 1.
@@ -185,23 +209,16 @@ assert len(spectrum_values) >= 2
 eigenvalue_gaps = np.diff(spectrum_values)
 largest_gap_index = int(eigenvalue_gaps.argmax())
 cluster_count = largest_gap_index + 1
-before_gap_x = largest_gap_index + 1
-after_gap_x = largest_gap_index + 2
-gap_x = largest_gap_index + 1.5
 log.info(f"graph components (near-zero eigenvalues): {near_zero_count}")
 log.info(
     f"largest eigengap: {eigenvalue_gaps[largest_gap_index]:.3f}, "
-    f"after eigenvalue {before_gap_x}; inferred groups: {cluster_count}"
+    f"after eigenvalue {cluster_count}; inferred clusters: {cluster_count}"
 )
-if near_zero_count > 1:
-    log.warning(
-        f"graph has {near_zero_count} connected components; "
-        f"fake data expects {len(spots)}, and real data should be checked for isolated maps"
-    )
-elif near_zero_count != len(spots):
-    log.warning(
-        f"fake data: expected {len(spots)} near-zero eigenvalues, got {near_zero_count}"
-    )
+if USE_FAKE_DATA:
+    # The fake maps have one connected component per hotspot group.
+    assert near_zero_count == len(spots)
+elif near_zero_count > 1:
+    log.warning(f"real-map graph has {near_zero_count} connected components; check for isolated maps")
 
 # spectral clustering
 cluster_model = SpectralClustering(
@@ -210,90 +227,119 @@ cluster_model = SpectralClustering(
 cluster_labels = cluster_model.fit_predict(network.toarray())
 # Each map should receive one cluster label.
 assert cluster_labels.shape == (len(flat_maps),)
-# Clustering should produce all requested groups.
+# Clustering should produce all requested clusters.
 assert np.unique(cluster_labels).size == cluster_count
-cluster_sizes = {int(group): size for group, size in Counter(cluster_labels).items()}
-group_cluster_counts = Counter(
-    (truth_group, int(cluster))
-    for truth_group, cluster in zip(group_labels, cluster_labels)
-)
-# Each true group should map to exactly one predicted cluster.
-assert len(group_cluster_counts) == cluster_count
-# Each true-group/cluster pair should contain a full group's maps.
-assert all(size == maps_per_group for size in group_cluster_counts.values())
+cluster_sizes = {int(cluster_id): size for cluster_id, size in Counter(cluster_labels).items()}
 log.info(f"spectral cluster sizes: {cluster_sizes}")
-log.info(f"truth/cluster counts: {dict(group_cluster_counts)}")
+if true_groups is not None:
+    true_cluster_counts = Counter(
+        (int(true_group), int(cluster_id))
+        for true_group, cluster_id in zip(true_groups, cluster_labels)
+    )
+    # Each true group should map to exactly one predicted cluster.
+    assert len(true_cluster_counts) == cluster_count
+    # Each true-group/cluster pair should contain a full true group's maps.
+    assert all(size == maps_per_group for size in true_cluster_counts.values())
+    log.info(f"true-group/cluster counts: {dict(true_cluster_counts)}")
 
 # average normalized maps by cluster
 cluster_averages = {}
-for group in range(cluster_count):
-    group_maps = normalized_maps[cluster_labels == group]
-    cluster_average = group_maps.mean(axis=0)
+for cluster_id in range(cluster_count):
+    cluster_maps = normalized_maps[cluster_labels == cluster_id]
+    cluster_average = cluster_maps.mean(axis=0)
     # The average should keep the original heatmap dimensions.
     assert cluster_average.shape == heatmap_shape
     log.info(
-        f"cluster {group} average: shape {cluster_average.shape}, "
+        f"cluster {cluster_id} average: shape {cluster_average.shape}, "
         f"max {cluster_average.max():.3f}"
     )
-    cluster_averages[group] = cluster_average
+    cluster_averages[cluster_id] = cluster_average
 
 # B6: spectrum
 fig_spectrum, spectrum_ax = plt.subplots(figsize=(8, 4))
+# The paper counts eigenvalues from 1, so use 1-based x positions here.
 spectrum_indices = np.arange(1, len(spectrum_values) + 1)
 # The plot should have one index for each finite eigenvalue.
 assert spectrum_indices.shape == spectrum_values.shape
 assert np.all(np.isfinite(spectrum_values))
 # The selected gap should sit between two plotted eigenvalues.
 assert 0 <= largest_gap_index < len(spectrum_values) - 1
-assert cluster_count == largest_gap_index + 1
 spectrum_ax.plot(spectrum_indices, spectrum_values, "o-")
+# Mark the two eigenvalues on either side of the largest gap in red.
 before_gap_y = spectrum_values[largest_gap_index]
 after_gap_y = spectrum_values[largest_gap_index + 1]
 spectrum_ax.plot(
-    [before_gap_x, after_gap_x],
+    [cluster_count, cluster_count + 1],
     [before_gap_y, after_gap_y],
     "o",
     color="tab:red",
     zorder=3,
 )
-zero_count = largest_gap_index + 1
-spectrum_ax.annotate(
-    "",
-    xy=(zero_count, 0.03),
-    xytext=(1, 0.03),
-    arrowprops={"arrowstyle": "<->", "color": "tab:blue"},
-)
+# The label counts eigenvalues before the largest gap, not near-zero values.
+spectrum_range = max(float(np.ptp(spectrum_values)), np.finfo(float).eps)
+annotation_offset = spectrum_range * 0.16
+annotation_arrow_y = float(spectrum_values.min()) - annotation_offset
+annotation_text_y = annotation_arrow_y - annotation_offset
+if cluster_count > 1:
+    spectrum_ax.annotate(
+        "",
+        xy=(cluster_count, annotation_arrow_y),
+        xytext=(1, annotation_arrow_y),
+        arrowprops={"arrowstyle": "<->", "color": "tab:blue"},
+    )
 spectrum_ax.text(
-    (zero_count + 1) / 2,
-    0.06,
-    f"{zero_count} eigenvalues ≈ 0\n"
-    f"→ {zero_count} groups",
+    (cluster_count + 1) / 2,
+    annotation_text_y,
+    f"{cluster_count} eigenvalues before largest gap\n"
+    f"→ {cluster_count} clusters",
     ha="center",
+    va="top",
     color="tab:blue",
 )
-spectrum_ax.axvline(gap_x, color="gray", linestyle="--")
+# Show the largest gap between its two eigenvalues.
+spectrum_ax.axvline(cluster_count + 0.5, color="gray", linestyle="--")
 spectrum_ax.annotate(
     "",
-    xy=(after_gap_x, after_gap_y),
-    xytext=(before_gap_x, before_gap_y),
+    xy=(cluster_count + 1, after_gap_y),
+    xytext=(cluster_count, before_gap_y),
     arrowprops={"arrowstyle": "<->", "color": "tab:red"},
 )
 spectrum_ax.text(
-    gap_x + 0.15,
+    cluster_count + 0.65,
     (before_gap_y + after_gap_y) / 2,
     f"gap = {eigenvalue_gaps[largest_gap_index]:.3f}",
     va="center",
     color="tab:red",
 )
 spectrum_ax.set_title("B6. Normalized Laplacian spectrum")
+# Label each eigenvalue position so the gap is easy to read.
 spectrum_ax.set_xlabel("Eigenvalue index (1-based)")
 spectrum_ax.set_ylabel("Eigenvalue")
 spectrum_ax.set_xticks(spectrum_indices)
 spectrum_ax.grid(alpha=0.25)
+spectrum_ax.set_ylim(bottom=annotation_text_y - 2 * annotation_offset)
 fig_spectrum.tight_layout()
 log.info(
     f"B6 spectrum figure: {len(spectrum_values)} eigenvalues, "
-    f"gap marked between {before_gap_x} and {after_gap_x}"
+    f"gap marked between {cluster_count} and {cluster_count + 1}"
+)
+
+# B7: cluster maps
+fig_maps, map_axes = plt.subplots(
+    1, cluster_count, squeeze=False, figsize=(3.3 * cluster_count, 3), layout="constrained"
+)
+shared_max = max(average.max() for average in cluster_averages.values())
+assert np.isfinite(shared_max) and shared_max > 0
+for axis, (cluster_id, cluster_average) in zip(map_axes[0], cluster_averages.items()):
+    image = axis.imshow(cluster_average, cmap="jet", vmin=0, vmax=shared_max)
+    axis.set_title(f"Cluster {cluster_id} (n={cluster_sizes[cluster_id]})")
+    axis.set_xticks([])
+    axis.set_yticks([])
+
+colorbar = fig_maps.colorbar(image, ax=list(map_axes[0]))
+colorbar.set_label("Share of the map's total heat")
+log.info(
+    f"B7 cluster maps figure: {cluster_count} clusters, shared color scale 0..{shared_max:.3f}"
 )
 
 plt.show()
