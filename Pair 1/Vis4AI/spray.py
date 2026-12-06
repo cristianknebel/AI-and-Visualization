@@ -61,3 +61,21 @@ fake heatmaps
 '''
 rng = np.random.default_rng(0)
 rng.uniform(0, 0.1, size=(7, 7))
+
+spots = [(0, 0), (2, 2), (4, 4)]          # top-left corner of each group's 3 × 3 spot
+fake, truth = [], []
+for group, (row, col) in enumerate(spots):  # g = 0, 1, 2; (r, c) = that group's corner
+    for _ in range(30): # 30 maps per group; _ = "counter not needed"
+        # spot at [row:row+3, col:col+3]; truth gets `group`
+        truth.append(group)
+        grid =  rng.uniform(0, 0.1, size=(7, 7))
+        print(f"map {len(truth) - 1:2d} | group {group} | corner ({row}, {col}) | noise {grid.min():.3f}..{grid.max():.3f}")   # DEBUG
+        if len(truth) % 30 == 1:   # DEBUG: show the first map of each group in full
+            print(grid.round(2))
+        heat_grid = grid.copy()
+        heat_grid[row:row + 3, col:col + 3] += 1
+        fake.append(heat_grid)
+        print("   heat_grid:", heat_grid.shape, f"{heat_grid.min():.3f}..{heat_grid.max():.3f}")   # DEBUG
+
+fake = np.array(fake)
+print(fake.shape)
