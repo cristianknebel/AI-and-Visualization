@@ -9,12 +9,13 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from sklearn.neighbors import kneighbors_graph
 from scipy.sparse.csgraph import laplacian
 from sklearn.cluster import SpectralClustering
+from sklearn.manifold import TSNE
+from sklearn.neighbors import NearestNeighbors, kneighbors_graph
 
 # Settings
-DEBUG = True  # Set to False to hide debug messages.
+DEBUG = False  # Set to True to show debug messages.
 SHOW_SAMPLE = False
 USE_FAKE_DATA = True
 
@@ -255,7 +256,7 @@ for cluster_id in range(cluster_count):
     )
     cluster_averages[cluster_id] = cluster_average
 
-# B6: spectrum
+# Spectrum
 fig_spectrum, spectrum_ax = plt.subplots(figsize=(8, 4))
 # The paper counts eigenvalues from 1, so use 1-based x positions here.
 spectrum_indices = np.arange(1, len(spectrum_values) + 1)
@@ -311,7 +312,7 @@ spectrum_ax.text(
     va="center",
     color="tab:red",
 )
-spectrum_ax.set_title("B6. Normalized Laplacian spectrum")
+spectrum_ax.set_title("Normalized Laplacian spectrum")
 # Label each eigenvalue position so the gap is easy to read.
 spectrum_ax.set_xlabel("Eigenvalue index (1-based)")
 spectrum_ax.set_ylabel("Eigenvalue")
@@ -320,11 +321,11 @@ spectrum_ax.grid(alpha=0.25)
 spectrum_ax.set_ylim(bottom=annotation_text_y - 2 * annotation_offset)
 fig_spectrum.tight_layout()
 log.info(
-    f"B6 spectrum figure: {len(spectrum_values)} eigenvalues, "
+    f"Spectrum figure: {len(spectrum_values)} eigenvalues, "
     f"gap marked between {cluster_count} and {cluster_count + 1}"
 )
 
-# B7: cluster maps
+# Cluster maps
 fig_maps, map_axes = plt.subplots(
     1, cluster_count, squeeze=False, figsize=(3.3 * cluster_count, 3), layout="constrained"
 )
@@ -339,7 +340,59 @@ for axis, (cluster_id, cluster_average) in zip(map_axes[0], cluster_averages.ite
 colorbar = fig_maps.colorbar(image, ax=list(map_axes[0]))
 colorbar.set_label("Share of the map's total heat")
 log.info(
-    f"B7 cluster maps figure: {cluster_count} clusters, shared color scale 0..{shared_max:.3f}"
+    f"Cluster maps figure: {cluster_count} clusters, shared color scale 0..{shared_max:.3f}"
 )
+
+# t-SNE map
+eps = 1e-8
+network_array = network.toarray()
+distances = 1.0 / (network_array + eps)
+np.fill_diagonal(distances, 0.0)
+# The distance table should have one finite, symmetric distance per map pair.
+assert distances.shape == (len(flat_maps), len(flat_maps))
+assert np.all(np.isfinite(distances))
+assert np.allclose(distances, distances.T)
+if USE_FAKE_DATA:
+    off_diagonal = ~np.eye(len(network_array), dtype=bool)
+    off_diagonal_weights = network_array[off_diagonal]
+    off_diagonal_distances = distances[off_diagonal]
+    # Fake graph links should have only the expected weights and distances.
+    assert np.all(np.isin(off_diagonal_weights, [0.0, 0.5, 1.0]))
+    assert np.all(
+        np.isclose(
+            off_diagonal_distances,
+            1.0 / (off_diagonal_weights + eps),
+        )
+    )
+
+embedding = TSNE(
+    n_components=2,
+    metric="precomputed",
+    init="random",
+    random_state=0,
+).fit_transform(distances)
+# t-SNE should return one finite 2D coordinate per map.
+assert embedding.shape == (len(flat_maps), 2)
+assert np.all(np.isfinite(embedding))
+
+neighbours = NearestNeighbors(n_neighbors=6).fit(embedding).kneighbors(
+    return_distance=False
+)
+same_cluster_share = (cluster_labels[neighbours] == cluster_labels[:, None]).mean()
+log.info(f"t-SNE same-cluster neighbours: {same_cluster_share:.3f}")
+if USE_FAKE_DATA:
+    # Fake-map neighbours should stay within their B5 cluster.
+    assert same_cluster_share >= 0.95
+
+fig_tsne, tsne_ax = plt.subplots(figsize=(7, 6))
+points = tsne_ax.scatter(
+    embedding[:, 0], embedding[:, 1], c=cluster_labels, cmap="tab10"
+)
+tsne_ax.set_title("t-SNE map")
+tsne_ax.set_xlabel("t-SNE 1 (no units)")
+tsne_ax.set_ylabel("t-SNE 2 (no units)")
+handles, labels = points.legend_elements()
+tsne_ax.legend(handles, labels, title="Cluster")
+log.info(f"t-SNE figure: {embedding.shape}")
 
 plt.show()
