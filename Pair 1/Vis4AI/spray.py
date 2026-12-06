@@ -85,4 +85,9 @@ print("normalized maps sum to 1")
 fake_flat = fake_norm.reshape(len(fake_norm), -1)
 print(f"flat maps: {fake_flat.shape}")
 
-
+# k-nearest neighbors
+links = kneighbors_graph(fake_flat, n_neighbors=10)
+network = 0.5 * (links + links.T)
+assert network.shape == (len(fake_flat), len(fake_flat))
+assert (network != network.T).nnz == 0
+print(f"network: {network.shape}, symmetric")
