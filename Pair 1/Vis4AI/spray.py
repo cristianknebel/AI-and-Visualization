@@ -11,28 +11,28 @@ import json
 from collections import Counter
 from pathlib import Path
 
-heatmaps = (np
-            .load("gradcam_output/Austria_Australia/gradcam_Australia_test_000.npy"))
-shape = (heatmaps
+one_photo = (np
+             .load("gradcam_output/Austria_Australia/gradcam_Australia_test_000.npy"))
+shape = (one_photo
          .shape)
-min = (heatmaps
-       .min())
-max = (heatmaps
-       .max())
-print(shape, min, max)
+lowest = (one_photo
+          .min())
+highest = (one_photo
+           .max())
+print(shape, lowest, highest)
 '''
 gradcam_Australia_test_000
 '''
 
-aut = heatmaps[0]
-aus = heatmaps[1]
+austria_map = one_photo[0]
+australia_map = one_photo[1]
 
 fig, axes = plt.subplots(1, 2)
-axes[0].imshow(aut, cmap="jet")
-im = axes[1].imshow(aus, cmap="jet")
+axes[0].imshow(austria_map, cmap="jet")
+image = axes[1].imshow(australia_map, cmap="jet")
 axes[0].set_title("Austria")
 axes[1].set_title("Australia")
-fig.colorbar(im, ax=axes)
+fig.colorbar(image, ax=axes)
 
 plt.show()
 
@@ -40,18 +40,24 @@ meta = json.load(open("../AI4Vis/cache_at_au/meta.json"))
 print(len(meta))
 print(meta[0])
 print(meta[0]["country"])
-print(Counter([m["country"] for m in meta]))   # Austria 250, Australia 250
-print(Counter([m["split"] for m in meta]))     # train 300, test 200
+print(Counter([photo["country"] for photo in meta]))   # Austria 250, Australia 250
+print(Counter([photo["split"] for photo in meta]))     # train 300, test 200
 
-base = Path("gradcam_output/Austria_Australia")
-names = [m['file'].replace('.jpg', '.npy') for m in meta]
-maps = np.stack([np.load(base / f"gradcam_{n}") for n in names])
+heatmap_dir = Path("gradcam_output/Austria_Australia")
+names = [photo['file'].replace('.jpg', '.npy') for photo in meta]
+maps = np.stack([np.load(heatmap_dir / f"gradcam_{name}") for name in names])
 print(maps.shape)
 
-i = names.index("Australia_test_000.npy")
-print(np.array_equal(maps[i], heatmaps))
+position = names.index("Australia_test_000.npy")
+print(np.array_equal(maps[position], one_photo))
 
-aut_maps = maps[:, 0]
-aus_maps = maps[:, 1]
-print(aut_maps.shape)
-print(aus_maps.shape)
+austria_maps = maps[:, 0]
+australia_maps = maps[:, 1]
+print(austria_maps.shape)
+print(australia_maps.shape)
+
+'''
+fake heatmaps
+'''
+rng = np.random.default_rng(0)
+rng.uniform(0, 0.1, size=(7, 7))
