@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.neighbors import kneighbors_graph
 from scipy.sparse.csgraph import laplacian
+from sklearn.cluster import SpectralClustering
 
 # Settings
 DEBUG = True  # Set to False to hide debug messages.
@@ -140,24 +141,57 @@ assert (network != network.T).nnz == 0
 log.info(f"network: {network.shape}, symmetric")
 log.debug(f"values in the network: {np.unique(network.toarray())}")
 
-# laplacian
+# normalized Laplacian spectrum
 degrees = np.asarray(network.sum(axis=1)).ravel()
 assert np.all(degrees > 0)
+assert np.all(network.data >= 0)
 
 normalized_laplacian = laplacian(network, normed=True)
 laplacian_matrix = normalized_laplacian.toarray()
-eigenvalues = np.linalg.eigvalsh(laplacian_matrix)
+laplacian_eigenvalues = np.linalg.eigvalsh(laplacian_matrix)
 assert laplacian_matrix.shape == network.shape
 assert np.allclose(laplacian_matrix, laplacian_matrix.T)
-assert np.all(np.isfinite(eigenvalues))
-assert np.all(eigenvalues >= -1e-10)
-assert np.all(eigenvalues <= 2 + 1e-10)
-log.info(f"first 10 normalized Laplacian eigenvalues: {eigenvalues[:10].round(3)}")
-log.info(f"normalized Laplacian eigenvalues: {eigenvalues.min():.3f}..{eigenvalues.max():.3f} (always within 0..2)")
-zeros = int((eigenvalues < 1e-8).sum())   # one eigenvalue of ~0 per group with no links to the rest
-gaps = np.diff(eigenvalues[:10])          # jumps between neighbouring eigenvalues
-biggest = int(gaps.argmax())              # the biggest jump comes after this many eigenvalues - 1
-log.info(f"eigenvalues of ~0: {zeros} -> {zeros} separate groups")
-log.info(f"biggest jump (eigengap): {gaps[biggest]:.3f}, after eigenvalue {biggest + 1} -> {biggest + 1} groups")
-if zeros != len(spots):
-    log.warning(f"fake data: expected {len(spots)} eigenvalues of ~0, got {zeros}")
+assert len(laplacian_eigenvalues) == len(flat_maps)
+assert np.all(np.isfinite(laplacian_eigenvalues))
+assert np.all(laplacian_eigenvalues >= -1e-10)
+assert np.all(laplacian_eigenvalues <= 2 + 1e-10)
+log.info(f"first 10 normalized Laplacian eigenvalues: {laplacian_eigenvalues[:10].round(3)}")
+log.info(
+    f"normalized Laplacian eigenvalue range: "
+    f"{laplacian_eigenvalues.min():.3f}..{laplacian_eigenvalues.max():.3f}"
+)
+near_zero_count = int((laplacian_eigenvalues < 1e-8).sum())
+eigenvalue_gaps = np.diff(laplacian_eigenvalues[:10])
+largest_gap_index = int(eigenvalue_gaps.argmax())
+log.info(f"graph components (near-zero eigenvalues): {near_zero_count}")
+log.info(
+    f"largest eigengap: {eigenvalue_gaps[largest_gap_index]:.3f}, "
+    f"after eigenvalue {largest_gap_index + 1}"
+)
+if near_zero_count > 1:
+    log.warning(
+        f"graph has {near_zero_count} connected components; "
+        f"fake data expects {len(spots)}, and real data should be checked for isolated maps"
+    )
+elif near_zero_count != len(spots):
+    log.warning(
+        f"fake data: expected {len(spots)} near-zero eigenvalues, got {near_zero_count}"
+    )
+
+# spectral clustering
+cluster_count = len(spots)
+cluster_model = SpectralClustering(
+    n_clusters=cluster_count, affinity="precomputed", random_state=0
+)
+cluster_labels = cluster_model.fit_predict(network.toarray())
+assert cluster_labels.shape == (len(flat_maps),)
+assert np.unique(cluster_labels).size == cluster_count
+cluster_sizes = {int(group): size for group, size in Counter(cluster_labels).items()}
+group_cluster_counts = Counter(
+    (truth_group, int(cluster))
+    for truth_group, cluster in zip(group_labels, cluster_labels)
+)
+assert len(group_cluster_counts) == cluster_count
+assert all(size == maps_per_group for size in group_cluster_counts.values())
+log.info(f"spectral cluster sizes: {cluster_sizes}")
+log.info(f"truth/cluster counts: {dict(group_cluster_counts)}")
