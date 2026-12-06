@@ -218,3 +218,17 @@ assert all(size == maps_per_group for size in group_cluster_counts.values())
 log.info(f"spectral cluster sizes: {cluster_sizes}")
 log.info(f"truth/cluster counts: {dict(group_cluster_counts)}")
 
+# average normalized maps by cluster
+cluster_averages = {}
+for group in range(cluster_count):
+    group_maps = normalized_maps[cluster_labels == group]
+    cluster_average = group_maps.mean(axis=0)
+    # The average should keep the original heatmap dimensions.
+    assert cluster_average.shape == heatmap_shape
+    log.info(
+        f"cluster {group} average: shape {cluster_average.shape}, "
+        f"max {cluster_average.max():.3f}"
+    )
+    cluster_averages[group] = cluster_average
+
+# plotting
