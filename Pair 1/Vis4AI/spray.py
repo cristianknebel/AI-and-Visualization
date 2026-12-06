@@ -51,3 +51,7 @@ print(maps.shape)
 i = names.index("Australia_test_000.npy")
 print(np.array_equal(maps[i], heatmaps))
 
+aut_maps = maps[:, 0]
+aus_maps = maps[:, 1]
+print(aut_maps.shape)
+print(aus_maps.shape)
