@@ -79,3 +79,9 @@ for group, (row, col) in enumerate(spots):  # g = 0, 1, 2; (r, c) = that group's
 
 fake = np.array(fake)
 print(fake.shape)
+
+
+fake_sum = fake.sum(axis= (1,2), keepdims=True)
+fake_norm = fake / fake_sum
+print(np.allclose(fake_norm.sum(axis=(1, 2)), 1))
+print(fake_norm.shape)
