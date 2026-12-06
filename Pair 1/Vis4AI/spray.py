@@ -179,12 +179,19 @@ log.info(
     f"{laplacian_eigenvalues.min():.3f}..{laplacian_eigenvalues.max():.3f}"
 )
 near_zero_count = int((laplacian_eigenvalues < 1e-8).sum())
-eigenvalue_gaps = np.diff(laplacian_eigenvalues[:10])
+spectrum_values = laplacian_eigenvalues[:10]
+# At least two values are needed to measure an eigengap.
+assert len(spectrum_values) >= 2
+eigenvalue_gaps = np.diff(spectrum_values)
 largest_gap_index = int(eigenvalue_gaps.argmax())
+cluster_count = largest_gap_index + 1
+before_gap_x = largest_gap_index + 1
+after_gap_x = largest_gap_index + 2
+gap_x = largest_gap_index + 1.5
 log.info(f"graph components (near-zero eigenvalues): {near_zero_count}")
 log.info(
     f"largest eigengap: {eigenvalue_gaps[largest_gap_index]:.3f}, "
-    f"after eigenvalue {largest_gap_index + 1}"
+    f"after eigenvalue {before_gap_x}; inferred groups: {cluster_count}"
 )
 if near_zero_count > 1:
     log.warning(
@@ -197,7 +204,6 @@ elif near_zero_count != len(spots):
     )
 
 # spectral clustering
-cluster_count = len(spots)
 cluster_model = SpectralClustering(
     n_clusters=cluster_count, affinity="precomputed", random_state=0
 )
@@ -231,4 +237,63 @@ for group in range(cluster_count):
     )
     cluster_averages[group] = cluster_average
 
-# plotting
+# B6: spectrum
+fig_spectrum, spectrum_ax = plt.subplots(figsize=(8, 4))
+spectrum_indices = np.arange(1, len(spectrum_values) + 1)
+# The plot should have one index for each finite eigenvalue.
+assert spectrum_indices.shape == spectrum_values.shape
+assert np.all(np.isfinite(spectrum_values))
+# The selected gap should sit between two plotted eigenvalues.
+assert 0 <= largest_gap_index < len(spectrum_values) - 1
+assert cluster_count == largest_gap_index + 1
+spectrum_ax.plot(spectrum_indices, spectrum_values, "o-")
+before_gap_y = spectrum_values[largest_gap_index]
+after_gap_y = spectrum_values[largest_gap_index + 1]
+spectrum_ax.plot(
+    [before_gap_x, after_gap_x],
+    [before_gap_y, after_gap_y],
+    "o",
+    color="tab:red",
+    zorder=3,
+)
+zero_count = largest_gap_index + 1
+spectrum_ax.annotate(
+    "",
+    xy=(zero_count, 0.03),
+    xytext=(1, 0.03),
+    arrowprops={"arrowstyle": "<->", "color": "tab:blue"},
+)
+spectrum_ax.text(
+    (zero_count + 1) / 2,
+    0.06,
+    f"{zero_count} eigenvalues ≈ 0\n"
+    f"→ {zero_count} groups",
+    ha="center",
+    color="tab:blue",
+)
+spectrum_ax.axvline(gap_x, color="gray", linestyle="--")
+spectrum_ax.annotate(
+    "",
+    xy=(after_gap_x, after_gap_y),
+    xytext=(before_gap_x, before_gap_y),
+    arrowprops={"arrowstyle": "<->", "color": "tab:red"},
+)
+spectrum_ax.text(
+    gap_x + 0.15,
+    (before_gap_y + after_gap_y) / 2,
+    f"gap = {eigenvalue_gaps[largest_gap_index]:.3f}",
+    va="center",
+    color="tab:red",
+)
+spectrum_ax.set_title("B6. Normalized Laplacian spectrum")
+spectrum_ax.set_xlabel("Eigenvalue index (1-based)")
+spectrum_ax.set_ylabel("Eigenvalue")
+spectrum_ax.set_xticks(spectrum_indices)
+spectrum_ax.grid(alpha=0.25)
+fig_spectrum.tight_layout()
+log.info(
+    f"B6 spectrum figure: {len(spectrum_values)} eigenvalues, "
+    f"gap marked between {before_gap_x} and {after_gap_x}"
+)
+
+plt.show()
