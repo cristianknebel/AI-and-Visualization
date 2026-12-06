@@ -10,6 +10,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.neighbors import kneighbors_graph
+from scipy.sparse.csgraph import laplacian
 
 # Settings
 DEBUG = True  # Set to False to hide debug messages.
@@ -138,3 +139,25 @@ assert network.shape == (len(flat_maps), len(flat_maps))
 assert (network != network.T).nnz == 0
 log.info(f"network: {network.shape}, symmetric")
 log.debug(f"values in the network: {np.unique(network.toarray())}")
+
+# laplacian
+degrees = np.asarray(network.sum(axis=1)).ravel()
+assert np.all(degrees > 0)
+
+normalized_laplacian = laplacian(network, normed=True)
+laplacian_matrix = normalized_laplacian.toarray()
+eigenvalues = np.linalg.eigvalsh(laplacian_matrix)
+assert laplacian_matrix.shape == network.shape
+assert np.allclose(laplacian_matrix, laplacian_matrix.T)
+assert np.all(np.isfinite(eigenvalues))
+assert np.all(eigenvalues >= -1e-10)
+assert np.all(eigenvalues <= 2 + 1e-10)
+log.info(f"first 10 normalized Laplacian eigenvalues: {eigenvalues[:10].round(3)}")
+log.info(f"normalized Laplacian eigenvalues: {eigenvalues.min():.3f}..{eigenvalues.max():.3f} (always within 0..2)")
+zeros = int((eigenvalues < 1e-8).sum())   # one eigenvalue of ~0 per group with no links to the rest
+gaps = np.diff(eigenvalues[:10])          # jumps between neighbouring eigenvalues
+biggest = int(gaps.argmax())              # the biggest jump comes after this many eigenvalues - 1
+log.info(f"eigenvalues of ~0: {zeros} -> {zeros} separate groups")
+log.info(f"biggest jump (eigengap): {gaps[biggest]:.3f}, after eigenvalue {biggest + 1} -> {biggest + 1} groups")
+if zeros != len(spots):
+    log.warning(f"fake data: expected {len(spots)} eigenvalues of ~0, got {zeros}")
