@@ -66,7 +66,8 @@ log.info(
     f"all maps: {heatmaps.shape}, "
     f"values {heatmaps.min():.2f}..{heatmaps.max():.2f}"
 )
-assert heatmaps.shape[0] == len(metadata)  # one heatmap file per photo
+# There should be one heatmap file per photo.
+assert heatmaps.shape[0] == len(metadata)
 if heatmaps.shape[1:] != (2, 7, 7):
     log.warning(f"maps: expected (2, 7, 7) per photo, got {heatmaps.shape[1:]}")
 empty = int((heatmaps.max(axis=(2, 3)) == 0).sum())
@@ -103,13 +104,18 @@ for group, (row, col) in enumerate(spots):
             f"fake map {len(synthetic_maps):2d} | group {group} | spot at ({row}, {col}) | "
             f"values {heat_grid.min():.3f}..{heat_grid.max():.3f}"
         )
+        # The chosen 3x3 spot should contain the added signal.
         assert np.all(heat_grid[row:row + 3, col:col + 3] >= 1)
         synthetic_maps.append(heat_grid)
 
 synthetic_maps = np.array(synthetic_maps)
+# The maps should match the expected count and grid size.
 assert synthetic_maps.shape == (len(spots) * maps_per_group, *heatmap_shape)
+# There should be one label for every generated map.
 assert len(group_labels) == len(synthetic_maps)
+# Each group should have the requested number of maps.
 assert Counter(group_labels) == {group: maps_per_group for group in range(len(spots))}
+# Generated map values should be finite.
 assert np.all(np.isfinite(synthetic_maps))
 log.info(
     f"fake maps: {synthetic_maps.shape}, "
@@ -120,7 +126,9 @@ log.debug(f"first fake map:\n{synthetic_maps[0].round(2)}")
 # normalize heatmaps
 map_sums = synthetic_maps.sum(axis=(1, 2), keepdims=True)
 normalized_maps = synthetic_maps / map_sums
+# Normalizing should not produce invalid values.
 assert np.all(np.isfinite(normalized_maps))
+# Every normalized map should have a total value of 1.
 assert np.allclose(normalized_maps.sum(axis=(1, 2)), 1)
 log.info("normalized maps sum to 1")
 log.debug(f"first 5 sums before: {map_sums.ravel()[:5].round(3)}")
@@ -136,24 +144,34 @@ log.debug(
     f"{sorted(set(np.asarray(links.sum(axis=1)).ravel()))}"
 )
 network = 0.5 * (links + links.T)
+# The graph should have one row and column per map.
 assert network.shape == (len(flat_maps), len(flat_maps))
+# Averaging with its transpose should make the graph symmetric.
 assert (network != network.T).nnz == 0
 log.info(f"network: {network.shape}, symmetric")
 log.debug(f"values in the network: {np.unique(network.toarray())}")
 
 # normalized Laplacian spectrum
 degrees = np.asarray(network.sum(axis=1)).ravel()
+# Every map should have at least one connection.
 assert np.all(degrees > 0)
+# Similarity weights should not be negative.
 assert np.all(network.data >= 0)
 
 normalized_laplacian = laplacian(network, normed=True)
 laplacian_matrix = normalized_laplacian.toarray()
 laplacian_eigenvalues = np.linalg.eigvalsh(laplacian_matrix)
+# The Laplacian should have the same size as the graph.
 assert laplacian_matrix.shape == network.shape
+# The Laplacian matrix should be symmetric.
 assert np.allclose(laplacian_matrix, laplacian_matrix.T)
+# There should be one eigenvalue per map.
 assert len(laplacian_eigenvalues) == len(flat_maps)
+# Eigenvalues should be finite numbers.
 assert np.all(np.isfinite(laplacian_eigenvalues))
+# Normalized Laplacian eigenvalues should not be meaningfully below zero.
 assert np.all(laplacian_eigenvalues >= -1e-10)
+# Normalized Laplacian eigenvalues should not be meaningfully above two.
 assert np.all(laplacian_eigenvalues <= 2 + 1e-10)
 log.info(f"first 10 normalized Laplacian eigenvalues: {laplacian_eigenvalues[:10].round(3)}")
 log.info(
@@ -184,14 +202,19 @@ cluster_model = SpectralClustering(
     n_clusters=cluster_count, affinity="precomputed", random_state=0
 )
 cluster_labels = cluster_model.fit_predict(network.toarray())
+# Each map should receive one cluster label.
 assert cluster_labels.shape == (len(flat_maps),)
+# Clustering should produce all requested groups.
 assert np.unique(cluster_labels).size == cluster_count
 cluster_sizes = {int(group): size for group, size in Counter(cluster_labels).items()}
 group_cluster_counts = Counter(
     (truth_group, int(cluster))
     for truth_group, cluster in zip(group_labels, cluster_labels)
 )
+# Each true group should map to exactly one predicted cluster.
 assert len(group_cluster_counts) == cluster_count
+# Each true-group/cluster pair should contain a full group's maps.
 assert all(size == maps_per_group for size in group_cluster_counts.values())
 log.info(f"spectral cluster sizes: {cluster_sizes}")
 log.info(f"truth/cluster counts: {dict(group_cluster_counts)}")
+
