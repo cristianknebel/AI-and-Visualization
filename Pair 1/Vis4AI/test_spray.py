@@ -10,7 +10,7 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from spray import HEATMAP_SHAPE, RANDOM_SEED, analyze_maps
+from spray_math import HEATMAP_SHAPE, RANDOM_SEED, analyze_maps
 
 # Synthetic maps
 SYNTHETIC_SPOTS = ((0, 0), (2, 2), (4, 4))  # Top-left corner of each spot.

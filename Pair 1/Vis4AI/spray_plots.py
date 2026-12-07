@@ -4,24 +4,18 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-def plot_sample_heatmaps(sample_heatmaps, labels):
-    """Plot the two label maps for one sample photo."""
-    fig, axes = plt.subplots(1, 2, layout="constrained")
-    for axis, channel, label in zip(axes, sample_heatmaps, labels):
-        image = axis.imshow(channel, cmap="jet")
-        axis.set_title(label)
-    fig.colorbar(image, ax=list(axes))
-    return fig
-
-
-def plot_spectrum(label, spectrum_values, cluster_count):
+def plot_spectrum(label, spectrum_values, cluster_count, ax=None):
     """Plot the normalized Laplacian spectrum and highlight the largest eigengap."""
     spectrum_indices = np.arange(1, len(spectrum_values) + 1)
     assert spectrum_indices.shape == spectrum_values.shape
     assert np.all(np.isfinite(spectrum_values))
     assert 1 <= cluster_count < len(spectrum_values)
 
-    fig, ax = plt.subplots(figsize=(8, 4))
+    created_fig = ax is None
+    if created_fig:
+        fig, ax = plt.subplots(figsize=(8, 4))
+    else:
+        fig = ax.figure
     ax.plot(spectrum_indices, spectrum_values, "o-")
 
     before_gap_y = spectrum_values[cluster_count - 1]
@@ -95,7 +89,8 @@ def plot_spectrum(label, spectrum_values, cluster_count):
         bottom=-offset / 2,
         top=max(float(spectrum_values.max()) + offset / 2, arrow_y + 2 * offset),
     )
-    fig.tight_layout()
+    if created_fig:
+        fig.tight_layout()
     return fig
 
 
@@ -124,9 +119,12 @@ def plot_cluster_maps(label, cluster_averages, cluster_sizes):
     return fig
 
 
-def plot_tsne_map(label, embedding, cluster_labels):
+def plot_tsne_map(label, embedding, cluster_labels, ax=None):
     """Plot the 2D t-SNE embedding colored by spectral cluster."""
-    fig, ax = plt.subplots(figsize=(7, 6))
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(7, 6))
+    else:
+        fig = ax.figure
     points = ax.scatter(embedding[:, 0], embedding[:, 1], c=cluster_labels, cmap="tab10")
     ax.set_title(f"{label}: t-SNE map")
     ax.set_xlabel("t-SNE 1 (no units)")

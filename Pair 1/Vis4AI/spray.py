@@ -10,26 +10,17 @@ import numpy as np
 
 from spray_math import (
     HEATMAP_SHAPE,
-    RANDOM_SEED,
-    analyze_maps,
     build_knn_network,
     cluster_maps,
     compute_laplacian_spectrum,
     embed_tsne,
     normalize_maps,
 )
-from spray_plots import (
-    plot_cluster_maps,
-    plot_sample_heatmaps,
-    plot_spectrum,
-    plot_tsne_map,
-)
+from spray_plots import plot_cluster_maps, plot_spectrum, plot_tsne_map
 
 # =============================================================================
 # Settings & logging
 # =============================================================================
-DEBUG = False
-SHOW_SAMPLE = False
 SAVE_FIGURES = True
 LANGUAGE = "EN"  # "EN" or "DE"
 LABEL_INDEX = 0  # 0 = Austria/Österreich, 1 = Australia/Australien
@@ -40,7 +31,7 @@ LABEL_SETS = {
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(message)s")
 log = logging.getLogger("spray")
-log.setLevel(logging.DEBUG if DEBUG else logging.INFO)
+log.setLevel(logging.INFO)
 
 
 # =============================================================================
@@ -65,9 +56,6 @@ if __name__ == "__main__":
     heatmaps = np.stack([np.load(heatmap_dir / f"gradcam_{name}") for name in heatmap_names])
     assert heatmaps.shape == (len(metadata), 2, *HEATMAP_SHAPE)
 
-    if SHOW_SAMPLE:
-        plot_sample_heatmaps(heatmaps[0], labels)
-
     # --- 3. Run SpRAy pipeline sequentially ---
     normalized_maps = normalize_maps(heatmaps[:, LABEL_INDEX], run_name)
     network = build_knn_network(normalized_maps, run_name)
@@ -77,7 +65,7 @@ if __name__ == "__main__":
     cluster_labels, cluster_sizes, cluster_averages = cluster_maps(
         network, normalized_maps, cluster_count, run_name
     )
-    embedding, same_cluster_share = embed_tsne(network, cluster_labels, run_name)
+    embedding, _ = embed_tsne(network, cluster_labels, run_name)
 
     # --- 4. Plot & save ---
     fig_spectrum = plot_spectrum(run_name, spectrum_values, cluster_count)

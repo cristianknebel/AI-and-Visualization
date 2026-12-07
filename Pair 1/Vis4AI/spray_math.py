@@ -20,6 +20,8 @@ def normalize_maps(maps, label):
     maps = np.asarray(maps)
     if maps.ndim != 3 or maps.shape[1:] != HEATMAP_SHAPE:
         raise ValueError(f"{label}: expected maps shaped (n, {HEATMAP_SHAPE}), got {maps.shape}")
+    if not np.all(np.isfinite(maps)) or not np.all(maps >= 0):
+        raise ValueError(f"{label}: maps must contain only finite, non-negative values")
     nonempty = maps.sum(axis=(1, 2)) > 0
     empty_count = int((~nonempty).sum())
     if empty_count:
