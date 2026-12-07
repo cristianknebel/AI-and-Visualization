@@ -1,6 +1,4 @@
-"""
-SpRAy on Grad-CAM heatmaps
-"""
+"""SpRAy on Grad-CAM heatmaps."""
 
 import json
 import logging
@@ -26,7 +24,6 @@ from spray_plots import (
 # =============================================================================
 DEBUG = False  # Set to True to show debug messages.
 SHOW_SAMPLE = False
-USE_FAKE_DATA = True
 SAVE_FIGURES = True
 LANGUAGE = "EN"  # "EN" or "DE"
 LABEL_INDEX = 0  # 0 = Austria/Österreich, 1 = Australia/Australien
@@ -36,116 +33,12 @@ LABEL_SETS = {
 }
 HEATMAP_SHAPE = (7, 7)
 RANDOM_SEED = 0
+SAMPLE_FILENAME = "Australia_test_000.npy"
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(message)s")
 log = logging.getLogger("spray")
 log.setLevel(logging.DEBUG if DEBUG else logging.INFO)  # Only changes this logger.
 
-# =============================================================================
-# Load real data
-# =============================================================================
-base_dir = Path(__file__).parent if "__file__" in globals() else Path.cwd()
-labels = LABEL_SETS[LANGUAGE]
-heatmap_dir = base_dir / "gradcam_output" / "_".join(labels)
-sample_heatmaps = np.load(heatmap_dir / "gradcam_Australia_test_000.npy")
-sample_shape = sample_heatmaps.shape
-min_value = sample_heatmaps.min()
-max_value = sample_heatmaps.max()
-log.info(f"one photo: {sample_shape}, values {min_value}..{max_value}")
-if sample_shape != (2, 7, 7) or min_value < 0 or max_value > 1:
-    log.warning(
-        f"one photo: expected (2, 7, 7) with values 0..1, got {sample_shape}, "
-        f"{min_value}..{max_value}"
-    )
-
-austria_map = sample_heatmaps[0]
-australia_map = sample_heatmaps[1]
-
-if SHOW_SAMPLE:
-    plot_sample_heatmaps(sample_heatmaps, labels)
-    plt.show()
-
-with open(base_dir / "../AI4Vis/cache_at_au/meta.json", encoding="utf-8") as metadata_file:
-    metadata = json.load(metadata_file)
-log.info(f"meta: {len(metadata)} photos")
-log.debug(f"first entry: {metadata[0]}")
-countries = Counter(photo["country"] for photo in metadata)
-splits = Counter(photo["split"] for photo in metadata)
-log.info(f"countries: {dict(countries)}, splits: {dict(splits)}")
-if (
-    len(metadata) != 500
-    or countries != {"Austria": 250, "Australia": 250}
-    or splits != {"train": 300, "test": 200}
-):
-    log.warning("meta: expected 500 photos, 250 per country, 300 train / 200 test")
-
-
-heatmap_names = [photo["file"].replace(".jpg", ".npy") for photo in metadata]
-heatmaps = np.stack(
-    [np.load(heatmap_dir / f"gradcam_{name}") for name in heatmap_names]
-)
-log.info(
-    f"all maps: {heatmaps.shape}, "
-    f"values {heatmaps.min():.2f}..{heatmaps.max():.2f}"
-)
-# There should be one heatmap file per photo.
-assert heatmaps.shape[0] == len(metadata)
-if heatmaps.shape[1:] != (2, 7, 7):
-    log.warning(f"maps: expected (2, 7, 7) per photo, got {heatmaps.shape[1:]}")
-empty = int((heatmaps.max(axis=(2, 3)) == 0).sum())
-if empty:
-    log.warning(f"{empty} maps are all zero: normalizing them would divide by 0")
-
-sample_index = heatmap_names.index("Australia_test_000.npy")
-if np.array_equal(heatmaps[sample_index], sample_heatmaps):
-    log.info("loading order checked: Australia_test_000 matches the one photo")
-else:
-    log.warning("loading order: Australia_test_000 does not match the one photo")
-
-austria_maps = heatmaps[:, 0]
-australia_maps = heatmaps[:, 1]
-log.info(
-    f"austria_maps: {austria_maps.shape}, "
-    f"australia_maps: {australia_maps.shape}"
-)
-
-# =============================================================================
-# Fake heatmaps
-# =============================================================================
-rng = np.random.default_rng(RANDOM_SEED)
-
-spots = [(0, 0), (2, 2), (4, 4)]  # top-left corner of each spot
-maps_per_group = 30
-synthetic_maps, true_groups = [], []
-for true_group, (row, col) in enumerate(spots):
-    for _ in range(maps_per_group):
-        true_groups.append(true_group)
-        grid = rng.uniform(0, 0.1, size=HEATMAP_SHAPE)
-        heat_grid = grid.copy()
-        heat_grid[row:row + 3, col:col + 3] += 1
-        log.debug(
-            f"fake map {len(synthetic_maps):2d} | true group {true_group} | "
-            f"spot at ({row}, {col}) | "
-            f"values {heat_grid.min():.3f}..{heat_grid.max():.3f}"
-        )
-        # The chosen 3x3 spot should contain the added signal.
-        assert np.all(heat_grid[row:row + 3, col:col + 3] >= 1)
-        synthetic_maps.append(heat_grid)
-
-synthetic_maps = np.array(synthetic_maps)
-# The maps should match the expected count and grid size.
-assert synthetic_maps.shape == (len(spots) * maps_per_group, *HEATMAP_SHAPE)
-# There should be one label for every generated map.
-assert len(true_groups) == len(synthetic_maps)
-# Each true group should have the requested number of maps.
-assert Counter(true_groups) == {true_group: maps_per_group for true_group in range(len(spots))}
-# Generated map values should be finite.
-assert np.all(np.isfinite(synthetic_maps))
-log.info(
-    f"fake maps: {synthetic_maps.shape}, "
-    f"values {synthetic_maps.min():.2f}..{synthetic_maps.max():.2f}"
-)
-log.debug(f"first fake map:\n{synthetic_maps[0].round(2)}")
 
 # =============================================================================
 # SpRAy math pipeline (5 small steps)
@@ -251,7 +144,7 @@ def embed_tsne(network, cluster_labels, label, eps=1e-8):
 
 
 def analyze_maps(maps, label):
-    """Run all 5 SpRAy math steps on one set of 7x7 heatmaps."""
+    """Run all 5 SpRAy math steps on one set of 7x7 heatmaps (used by test_spray.py)."""
     normalized_maps = normalize_maps(maps, label)
     network = build_knn_network(normalized_maps, label)
     spectrum_values, eigenvalue_gaps, largest_gap_index, near_zero_count, cluster_count = (
@@ -263,7 +156,6 @@ def analyze_maps(maps, label):
     embedding, same_cluster_share = embed_tsne(network, cluster_labels, label)
     return {
         "label": label,
-        "normalized_maps": normalized_maps,
         "spectrum_values": spectrum_values,
         "eigenvalue_gaps": eigenvalue_gaps,
         "largest_gap_index": largest_gap_index,
@@ -278,65 +170,65 @@ def analyze_maps(maps, label):
 
 
 # =============================================================================
-# Run SpRAy & plot
+# Script run
 # =============================================================================
+if __name__ == "__main__":
+    # --- 1. Paths & run label ---
+    base_dir = Path(__file__).parent if "__file__" in globals() else Path.cwd()
+    labels = LABEL_SETS[LANGUAGE]
+    heatmap_dir = base_dir / "gradcam_output" / "_".join(labels)
+    run_name = f"{LANGUAGE} – {labels[LABEL_INDEX]}"
+    file_prefix = f"{LANGUAGE}_{labels[LABEL_INDEX]}"
 
+    # --- 2. Load metadata & heatmaps ---
+    sample_heatmaps = np.load(heatmap_dir / f"gradcam_{SAMPLE_FILENAME}")
+    log.info(f"one photo: {sample_heatmaps.shape}, values {sample_heatmaps.min()}..{sample_heatmaps.max()}")
+    if sample_heatmaps.shape != (2, *HEATMAP_SHAPE) or sample_heatmaps.min() < 0 or sample_heatmaps.max() > 1:
+        log.warning(f"one photo: expected (2, {HEATMAP_SHAPE}) with values 0..1")
 
-# run SpRAy analysis
-file_prefix = "fake" if USE_FAKE_DATA else f"{LANGUAGE}_{labels[LABEL_INDEX]}"
-run_name = "Fake data" if USE_FAKE_DATA else f"{LANGUAGE} – {labels[LABEL_INDEX]}"
-if USE_FAKE_DATA:
-    maps_to_cluster = synthetic_maps
-else:
-    if heatmaps.shape[1:] != (2, *HEATMAP_SHAPE):
-        raise ValueError(
-            f"expected real maps shaped (photos, 2, {HEATMAP_SHAPE}), got {heatmaps.shape}"
-        )
-    maps_to_cluster = heatmaps[:, LABEL_INDEX]
-    true_groups = None
+    if SHOW_SAMPLE:
+        plot_sample_heatmaps(sample_heatmaps, labels)
 
-result = analyze_maps(maps_to_cluster, run_name)
-spectrum_values = result["spectrum_values"]
-eigenvalue_gaps = result["eigenvalue_gaps"]
-largest_gap_index = result["largest_gap_index"]
-near_zero_count = result["near_zero_count"]
-cluster_count = result["cluster_count"]
-cluster_labels = result["cluster_labels"]
-cluster_sizes = result["cluster_sizes"]
-cluster_averages = result["cluster_averages"]
-embedding = result["embedding"]
-same_cluster_share = result["same_cluster_share"]
+    with open(base_dir / "../AI4Vis/cache_at_au/meta.json", encoding="utf-8") as metadata_file:
+        metadata = json.load(metadata_file)
+    countries = Counter(photo["country"] for photo in metadata)
+    splits = Counter(photo["split"] for photo in metadata)
+    log.info(f"meta: {len(metadata)} photos | countries: {dict(countries)}, splits: {dict(splits)}")
 
-if USE_FAKE_DATA:
-    # The fake maps have one connected component per hotspot group.
-    assert near_zero_count == len(spots)
-    true_cluster_counts = Counter(
-        (int(true_group), int(cluster_id))
-        for true_group, cluster_id in zip(true_groups, cluster_labels)
+    heatmap_names = [photo["file"].replace(".jpg", ".npy") for photo in metadata]
+    heatmaps = np.stack([np.load(heatmap_dir / f"gradcam_{name}") for name in heatmap_names])
+    assert heatmaps.shape == (len(metadata), 2, *HEATMAP_SHAPE)
+    if np.array_equal(heatmaps[heatmap_names.index(SAMPLE_FILENAME)], sample_heatmaps):
+        log.info(f"loading order checked: {SAMPLE_FILENAME} matches the one photo")
+    else:
+        log.warning(f"loading order: {SAMPLE_FILENAME} does not match the one photo")
+
+    # --- 3. Run SpRAy pipeline sequentially ---
+    normalized_maps = normalize_maps(heatmaps[:, LABEL_INDEX], run_name)
+    network = build_knn_network(normalized_maps, run_name)
+    spectrum_values, eigenvalue_gaps, largest_gap_index, near_zero_count, cluster_count = (
+        compute_laplacian_spectrum(network, run_name)
     )
-    assert len(true_cluster_counts) == cluster_count
-    assert all(size == maps_per_group for size in true_cluster_counts.values())
-    assert same_cluster_share >= 0.95
-    log.info(f"true-group/cluster counts: {dict(true_cluster_counts)}")
-elif near_zero_count > 1:
-    log.warning(
-        f"real-map graph has {near_zero_count} connected components; check for isolated maps"
+    if near_zero_count > 1:
+        log.warning(f"{run_name}: graph has {near_zero_count} components; check for isolated maps")
+    cluster_labels, cluster_sizes, cluster_averages = cluster_maps(
+        network, normalized_maps, cluster_count, run_name
     )
+    embedding, same_cluster_share = embed_tsne(network, cluster_labels, run_name)
 
+    # --- 4. Plot & save ---
+    fig_spectrum = plot_spectrum(
+        run_name, spectrum_values, eigenvalue_gaps, largest_gap_index, cluster_count
+    )
+    fig_maps = plot_cluster_maps(run_name, cluster_averages, cluster_sizes)
+    fig_tsne = plot_tsne_map(run_name, embedding, cluster_labels)
 
-# Plots & save
-fig_spectrum = plot_spectrum(
-    run_name, spectrum_values, eigenvalue_gaps, largest_gap_index, cluster_count
-)
-fig_maps = plot_cluster_maps(run_name, cluster_averages, cluster_sizes)
-fig_tsne = plot_tsne_map(run_name, embedding, cluster_labels)
+    if SAVE_FIGURES:
+        figures_dir = base_dir / "figures"
+        figures_dir.mkdir(exist_ok=True)
+        fig_spectrum.savefig(figures_dir / f"{file_prefix}_spectrum.png", dpi=150, bbox_inches="tight")
+        fig_maps.savefig(figures_dir / f"{file_prefix}_cluster_maps.png", dpi=150, bbox_inches="tight")
+        fig_tsne.savefig(figures_dir / f"{file_prefix}_tsne.png", dpi=150, bbox_inches="tight")
+        log.info(f"saved figures to {figures_dir} with prefix {file_prefix}")
 
-if SAVE_FIGURES:
-    figures_dir = base_dir / "figures"
-    figures_dir.mkdir(exist_ok=True)
-    fig_spectrum.savefig(figures_dir / f"{file_prefix}_spectrum.png", dpi=150, bbox_inches="tight")
-    fig_maps.savefig(figures_dir / f"{file_prefix}_cluster_maps.png", dpi=150, bbox_inches="tight")
-    fig_tsne.savefig(figures_dir / f"{file_prefix}_tsne.png", dpi=150, bbox_inches="tight")
-    log.info(f"saved figures to {figures_dir} with prefix {file_prefix}")
-
-plt.show()
+    plt.show()

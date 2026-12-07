@@ -1,0 +1,86 @@
+"""Check spray.py's analysis on synthetic heatmaps with a known answer.
+
+Three groups of maps, each hot in its own 3 x 3 spot. The analysis has to find
+exactly these groups on its own. Run with pytest (right-click this file in PyCharm,
+or `python -m pytest` from this folder).
+"""
+
+from collections import Counter
+
+import numpy as np
+import pytest
+
+from spray import HEATMAP_SHAPE, RANDOM_SEED, analyze_maps
+
+# Synthetic maps
+SYNTHETIC_SPOTS = ((0, 0), (2, 2), (4, 4))  # Top-left corner of each spot.
+MAPS_PER_GROUP = 30
+SYNTHETIC_NOISE_MAX = 0.1
+SPOT_SIZE = 3
+SYNTHETIC_NEIGHBOR_SHARE = 0.95  # Minimum same-cluster neighbor share for synthetic maps.
+
+# The synthetic groups share no links, so scikit-learn warns about a disconnected graph.
+pytestmark = pytest.mark.filterwarnings("ignore:Graph is not fully connected")
+
+
+def make_synthetic_maps():
+    """Make synthetic heatmaps with one localized spot per true group."""
+    rng = np.random.default_rng(RANDOM_SEED)
+    synthetic_maps = []
+    true_groups = []
+
+    for true_group, (row, col) in enumerate(SYNTHETIC_SPOTS):
+        for _ in range(MAPS_PER_GROUP):
+            heatmap_grid = rng.uniform(0, SYNTHETIC_NOISE_MAX, size=HEATMAP_SHAPE)
+            heatmap_grid[row:row + SPOT_SIZE, col:col + SPOT_SIZE] += 1
+            synthetic_maps.append(heatmap_grid)
+            true_groups.append(true_group)
+
+    return np.asarray(synthetic_maps), np.asarray(true_groups)
+
+
+@pytest.fixture(scope="module")
+def synthetic():
+    """Run the analysis once on the synthetic maps, shared by all tests below."""
+    synthetic_maps, true_groups = make_synthetic_maps()
+    result = analyze_maps(synthetic_maps, "Synthetic")
+    return synthetic_maps, true_groups, result
+
+
+def test_synthetic_maps_match_the_settings(synthetic):
+    synthetic_maps, true_groups, _ = synthetic
+    # Generated maps should match the configured count and grid size.
+    assert synthetic_maps.shape == (len(SYNTHETIC_SPOTS) * MAPS_PER_GROUP, *HEATMAP_SHAPE)
+    # Each synthetic group should have the configured number of maps.
+    assert Counter(true_groups.tolist()) == {
+        true_group: MAPS_PER_GROUP for true_group in range(len(SYNTHETIC_SPOTS))
+    }
+
+
+def test_one_near_zero_eigenvalue_per_group(synthetic):
+    _, _, result = synthetic
+    # Disconnected synthetic groups should give one near-zero eigenvalue each.
+    assert result["near_zero_count"] == len(SYNTHETIC_SPOTS)
+
+
+def test_largest_gap_gives_the_group_count(synthetic):
+    _, _, result = synthetic
+    # The largest eigengap should come right after the last near-zero eigenvalue.
+    assert result["cluster_count"] == len(SYNTHETIC_SPOTS)
+
+
+def test_each_true_group_is_one_cluster(synthetic):
+    _, true_groups, result = synthetic
+    true_cluster_counts = Counter(
+        (int(true_group), int(cluster_id))
+        for true_group, cluster_id in zip(true_groups, result["cluster_labels"])
+    )
+    # Each true group should map to exactly one cluster, with all of its maps.
+    assert len(true_cluster_counts) == len(SYNTHETIC_SPOTS)
+    assert all(size == MAPS_PER_GROUP for size in true_cluster_counts.values())
+
+
+def test_tsne_neighbours_share_their_cluster(synthetic):
+    _, _, result = synthetic
+    # Synthetic-map neighbors in the t-SNE map should share their cluster.
+    assert result["same_cluster_share"] >= SYNTHETIC_NEIGHBOR_SHARE
