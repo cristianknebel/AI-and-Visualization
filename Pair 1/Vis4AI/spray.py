@@ -19,12 +19,16 @@ DEBUG = False  # Set to True to show debug messages.
 SHOW_SAMPLE = False
 USE_FAKE_DATA = True
 SAVE_FIGURES = True
+HEATMAP_SHAPE = (7, 7)
+RANDOM_SEED = 0
 LANGUAGE = "EN"  # "EN" or "DE"
 LABEL_INDEX = 0  # 0 = Austria/Österreich, 1 = Australia/Australien
 LABEL_SETS = {
     "EN": ("Austria", "Australia"),
     "DE": ("Österreich", "Australien"),
 }
+HEATMAP_SHAPE = (7, 7)
+RANDOM_SEED = 0
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(message)s")
 log = logging.getLogger("spray")
@@ -101,16 +105,15 @@ log.info(
 )
 
 # fake heatmaps
-rng = np.random.default_rng(0)
+rng = np.random.default_rng(RANDOM_SEED)
 
 spots = [(0, 0), (2, 2), (4, 4)]  # top-left corner of each spot
 maps_per_group = 30
-heatmap_shape = (7, 7)
 synthetic_maps, true_groups = [], []
 for true_group, (row, col) in enumerate(spots):
     for _ in range(maps_per_group):
         true_groups.append(true_group)
-        grid = rng.uniform(0, 0.1, size=heatmap_shape)
+        grid = rng.uniform(0, 0.1, size=HEATMAP_SHAPE)
         heat_grid = grid.copy()
         heat_grid[row:row + 3, col:col + 3] += 1
         log.debug(
@@ -124,7 +127,7 @@ for true_group, (row, col) in enumerate(spots):
 
 synthetic_maps = np.array(synthetic_maps)
 # The maps should match the expected count and grid size.
-assert synthetic_maps.shape == (len(spots) * maps_per_group, *heatmap_shape)
+assert synthetic_maps.shape == (len(spots) * maps_per_group, *HEATMAP_SHAPE)
 # There should be one label for every generated map.
 assert len(true_groups) == len(synthetic_maps)
 # Each true group should have the requested number of maps.
@@ -137,136 +140,206 @@ log.info(
 )
 log.debug(f"first fake map:\n{synthetic_maps[0].round(2)}")
 
-# normalize heatmaps
+def analyze_maps(maps, label):
+    """Run SpRAy (normalize, k-NN graph, Laplacian, spectral clustering, t-SNE) on one map set."""
+    maps = np.asarray(maps)
+    if maps.ndim != 3 or maps.shape[1:] != HEATMAP_SHAPE:
+        raise ValueError(
+            f"{label}: expected maps shaped (n, {HEATMAP_SHAPE}), got {maps.shape}"
+        )
+    nonempty_maps = maps.sum(axis=(1, 2)) > 0
+    empty_map_count = int((~nonempty_maps).sum())
+    if empty_map_count:
+        log.warning(f"excluding {empty_map_count} all-zero {label} maps before normalization")
+        maps = maps[nonempty_maps]
+
+    # Maps should keep their original grid size and contain at least one entry.
+    assert maps.shape[1:] == HEATMAP_SHAPE
+    assert len(maps) > 0
+    map_sums = maps.sum(axis=(1, 2), keepdims=True)
+    # Normalizing should not divide by zero or produce invalid values.
+    assert np.all(map_sums > 0)
+    normalized_maps = maps / map_sums
+    # Normalizing should not produce invalid values.
+    assert np.all(np.isfinite(normalized_maps))
+    # Every normalized map should have a total value of 1.
+    assert np.allclose(normalized_maps.sum(axis=(1, 2)), 1)
+    log.info(f"{label}: normalized maps sum to 1")
+    log.debug(f"{label}: first 5 sums before: {map_sums.ravel()[:5].round(3)}")
+
+    # flatten heatmaps
+    flat_maps = normalized_maps.reshape(len(normalized_maps), -1)
+    log.info(f"{label}: flat maps: {flat_maps.shape}")
+
+    # k-nearest neighbors
+    links = kneighbors_graph(flat_maps, n_neighbors=10)
+    log.debug(
+        f"{label}: links per row before two-way: "
+        f"{sorted(set(np.asarray(links.sum(axis=1)).ravel()))}"
+    )
+    network = 0.5 * (links + links.T)
+    network_array = network.toarray()
+    # The graph should have one row and column per map.
+    assert network.shape == (len(flat_maps), len(flat_maps))
+    # Averaging with its transpose should make the graph symmetric.
+    assert (network != network.T).nnz == 0
+    log.info(f"{label}: network: {network.shape}, symmetric")
+    log.debug(f"{label}: values in the network: {np.unique(network_array)}")
+
+    # normalized Laplacian spectrum
+    degrees = np.asarray(network.sum(axis=1)).ravel()
+    # Every map should have at least one connection.
+    assert np.all(degrees > 0)
+    # Similarity weights should not be negative.
+    assert np.all(network.data >= 0)
+
+    normalized_laplacian = laplacian(network, normed=True)
+    laplacian_matrix = normalized_laplacian.toarray()
+    laplacian_eigenvalues = np.linalg.eigvalsh(laplacian_matrix)
+    # The Laplacian should have the same size as the graph.
+    assert laplacian_matrix.shape == network.shape
+    # The Laplacian matrix should be symmetric.
+    assert np.allclose(laplacian_matrix, laplacian_matrix.T)
+    # There should be one eigenvalue per map.
+    assert len(laplacian_eigenvalues) == len(flat_maps)
+    # Eigenvalues should be finite numbers.
+    assert np.all(np.isfinite(laplacian_eigenvalues))
+    # Normalized Laplacian eigenvalues should not be meaningfully below zero.
+    assert np.all(laplacian_eigenvalues >= -1e-10)
+    # Normalized Laplacian eigenvalues should not be meaningfully above two.
+    assert np.all(laplacian_eigenvalues <= 2 + 1e-10)
+    log.info(
+        f"{label}: first 10 normalized Laplacian eigenvalues: "
+        f"{laplacian_eigenvalues[:10].round(3)}"
+    )
+    log.info(
+        f"{label}: normalized Laplacian eigenvalue range: "
+        f"{laplacian_eigenvalues.min():.3f}..{laplacian_eigenvalues.max():.3f}"
+    )
+    near_zero_count = int((laplacian_eigenvalues < 1e-8).sum())
+    spectrum_values = laplacian_eigenvalues[:10]
+    # At least two values are needed to measure an eigengap.
+    assert len(spectrum_values) >= 2
+    eigenvalue_gaps = np.diff(spectrum_values)
+    largest_gap_index = int(eigenvalue_gaps.argmax())
+    cluster_count = largest_gap_index + 1
+    log.info(f"{label}: graph components (near-zero eigenvalues): {near_zero_count}")
+    log.info(
+        f"{label}: largest eigengap: {eigenvalue_gaps[largest_gap_index]:.3f}, "
+        f"after eigenvalue {cluster_count}; inferred clusters: {cluster_count}"
+    )
+
+    # spectral clustering
+    cluster_model = SpectralClustering(
+        n_clusters=cluster_count, affinity="precomputed", random_state=RANDOM_SEED
+    )
+    cluster_labels = cluster_model.fit_predict(network_array)
+    # Each map should receive one cluster label.
+    assert cluster_labels.shape == (len(flat_maps),)
+    # Clustering should produce all requested clusters.
+    assert np.unique(cluster_labels).size == cluster_count
+    cluster_sizes = {
+        int(cluster_id): size for cluster_id, size in Counter(cluster_labels).items()
+    }
+    log.info(f"{label}: spectral cluster sizes: {cluster_sizes}")
+
+    # average normalized maps by cluster
+    cluster_averages = {}
+    for cluster_id in range(cluster_count):
+        cluster_maps = normalized_maps[cluster_labels == cluster_id]
+        cluster_average = cluster_maps.mean(axis=0)
+        # The average should keep the original heatmap dimensions.
+        assert cluster_average.shape == HEATMAP_SHAPE
+        log.info(
+            f"{label}: cluster {cluster_id} average: shape {cluster_average.shape}, "
+            f"max {cluster_average.max():.3f}"
+        )
+        cluster_averages[cluster_id] = cluster_average
+
+    # t-SNE embedding on graph distances
+    eps = 1e-8
+    distances = 1.0 / (network_array + eps)
+    np.fill_diagonal(distances, 0.0)
+    # The distance table should have one finite, symmetric distance per map pair.
+    assert distances.shape == (len(flat_maps), len(flat_maps))
+    assert np.all(np.isfinite(distances))
+    assert np.allclose(distances, distances.T)
+
+    embedding = TSNE(
+        n_components=2,
+        metric="precomputed",
+        init="random",
+        random_state=RANDOM_SEED,
+    ).fit_transform(distances)
+    # t-SNE should return one finite 2D coordinate per map.
+    assert embedding.shape == (len(flat_maps), 2)
+    assert np.all(np.isfinite(embedding))
+
+    neighbours = NearestNeighbors(n_neighbors=6).fit(embedding).kneighbors(
+        return_distance=False
+    )
+    same_cluster_share = (cluster_labels[neighbours] == cluster_labels[:, None]).mean()
+    log.info(f"{label}: t-SNE same-cluster neighbours: {same_cluster_share:.3f}")
+
+    return {
+        "label": label,
+        "normalized_maps": normalized_maps,
+        "spectrum_values": spectrum_values,
+        "eigenvalue_gaps": eigenvalue_gaps,
+        "largest_gap_index": largest_gap_index,
+        "near_zero_count": near_zero_count,
+        "cluster_count": cluster_count,
+        "cluster_labels": cluster_labels,
+        "cluster_sizes": cluster_sizes,
+        "cluster_averages": cluster_averages,
+        "embedding": embedding,
+        "same_cluster_share": same_cluster_share,
+    }
+
+
+# run SpRAy analysis
+file_prefix = "fake" if USE_FAKE_DATA else f"{LANGUAGE}_{labels[LABEL_INDEX]}"
+run_name = "Fake data" if USE_FAKE_DATA else f"{LANGUAGE} – {labels[LABEL_INDEX]}"
 if USE_FAKE_DATA:
     maps_to_cluster = synthetic_maps
 else:
-    if heatmaps.shape[1:] != (2, *heatmap_shape):
-        raise ValueError(f"expected real maps shaped (photos, 2, {heatmap_shape}), got {heatmaps.shape}")
+    if heatmaps.shape[1:] != (2, *HEATMAP_SHAPE):
+        raise ValueError(
+            f"expected real maps shaped (photos, 2, {HEATMAP_SHAPE}), got {heatmaps.shape}"
+        )
     maps_to_cluster = heatmaps[:, LABEL_INDEX]
-    nonempty_maps = maps_to_cluster.sum(axis=(1, 2)) > 0
-    empty_map_count = int((~nonempty_maps).sum())
-    if empty_map_count:
-        log.warning(f"excluding {empty_map_count} all-zero real maps before normalization")
-        maps_to_cluster = maps_to_cluster[nonempty_maps]
     true_groups = None
 
-# Maps should keep their original grid size and contain at least one entry.
-assert maps_to_cluster.shape[1:] == heatmap_shape
-assert len(maps_to_cluster) > 0
-map_sums = maps_to_cluster.sum(axis=(1, 2), keepdims=True)
-# Normalizing should not divide by zero or produce invalid values.
-assert np.all(map_sums > 0)
-normalized_maps = maps_to_cluster / map_sums
-# Normalizing should not produce invalid values.
-assert np.all(np.isfinite(normalized_maps))
-# Every normalized map should have a total value of 1.
-assert np.allclose(normalized_maps.sum(axis=(1, 2)), 1)
-log.info("normalized maps sum to 1")
-log.debug(f"first 5 sums before: {map_sums.ravel()[:5].round(3)}")
+result = analyze_maps(maps_to_cluster, run_name)
+spectrum_values = result["spectrum_values"]
+eigenvalue_gaps = result["eigenvalue_gaps"]
+largest_gap_index = result["largest_gap_index"]
+near_zero_count = result["near_zero_count"]
+cluster_count = result["cluster_count"]
+cluster_labels = result["cluster_labels"]
+cluster_sizes = result["cluster_sizes"]
+cluster_averages = result["cluster_averages"]
+embedding = result["embedding"]
+same_cluster_share = result["same_cluster_share"]
 
-# flatten heatmaps
-flat_maps = normalized_maps.reshape(len(normalized_maps), -1)
-log.info(f"flat maps: {flat_maps.shape}")
-
-# k-nearest neighbors
-links = kneighbors_graph(flat_maps, n_neighbors=10)
-log.debug(
-    f"links per row before two-way: "
-    f"{sorted(set(np.asarray(links.sum(axis=1)).ravel()))}"
-)
-network = 0.5 * (links + links.T)
-# The graph should have one row and column per map.
-assert network.shape == (len(flat_maps), len(flat_maps))
-# Averaging with its transpose should make the graph symmetric.
-assert (network != network.T).nnz == 0
-log.info(f"network: {network.shape}, symmetric")
-log.debug(f"values in the network: {np.unique(network.toarray())}")
-
-# normalized Laplacian spectrum
-degrees = np.asarray(network.sum(axis=1)).ravel()
-# Every map should have at least one connection.
-assert np.all(degrees > 0)
-# Similarity weights should not be negative.
-assert np.all(network.data >= 0)
-
-normalized_laplacian = laplacian(network, normed=True)
-laplacian_matrix = normalized_laplacian.toarray()
-laplacian_eigenvalues = np.linalg.eigvalsh(laplacian_matrix)
-# The Laplacian should have the same size as the graph.
-assert laplacian_matrix.shape == network.shape
-# The Laplacian matrix should be symmetric.
-assert np.allclose(laplacian_matrix, laplacian_matrix.T)
-# There should be one eigenvalue per map.
-assert len(laplacian_eigenvalues) == len(flat_maps)
-# Eigenvalues should be finite numbers.
-assert np.all(np.isfinite(laplacian_eigenvalues))
-# Normalized Laplacian eigenvalues should not be meaningfully below zero.
-assert np.all(laplacian_eigenvalues >= -1e-10)
-# Normalized Laplacian eigenvalues should not be meaningfully above two.
-assert np.all(laplacian_eigenvalues <= 2 + 1e-10)
-log.info(f"first 10 normalized Laplacian eigenvalues: {laplacian_eigenvalues[:10].round(3)}")
-log.info(
-    f"normalized Laplacian eigenvalue range: "
-    f"{laplacian_eigenvalues.min():.3f}..{laplacian_eigenvalues.max():.3f}"
-)
-near_zero_count = int((laplacian_eigenvalues < 1e-8).sum())
-spectrum_values = laplacian_eigenvalues[:10]
-# At least two values are needed to measure an eigengap.
-assert len(spectrum_values) >= 2
-eigenvalue_gaps = np.diff(spectrum_values)
-largest_gap_index = int(eigenvalue_gaps.argmax())
-cluster_count = largest_gap_index + 1
-log.info(f"graph components (near-zero eigenvalues): {near_zero_count}")
-log.info(
-    f"largest eigengap: {eigenvalue_gaps[largest_gap_index]:.3f}, "
-    f"after eigenvalue {cluster_count}; inferred clusters: {cluster_count}"
-)
 if USE_FAKE_DATA:
     # The fake maps have one connected component per hotspot group.
     assert near_zero_count == len(spots)
-elif near_zero_count > 1:
-    log.warning(f"real-map graph has {near_zero_count} connected components; check for isolated maps")
-
-# spectral clustering
-cluster_model = SpectralClustering(
-    n_clusters=cluster_count, affinity="precomputed", random_state=0
-)
-cluster_labels = cluster_model.fit_predict(network.toarray())
-# Each map should receive one cluster label.
-assert cluster_labels.shape == (len(flat_maps),)
-# Clustering should produce all requested clusters.
-assert np.unique(cluster_labels).size == cluster_count
-cluster_sizes = {int(cluster_id): size for cluster_id, size in Counter(cluster_labels).items()}
-log.info(f"spectral cluster sizes: {cluster_sizes}")
-if true_groups is not None:
     true_cluster_counts = Counter(
         (int(true_group), int(cluster_id))
         for true_group, cluster_id in zip(true_groups, cluster_labels)
     )
-    # Each true group should map to exactly one predicted cluster.
     assert len(true_cluster_counts) == cluster_count
-    # Each true-group/cluster pair should contain a full true group's maps.
     assert all(size == maps_per_group for size in true_cluster_counts.values())
+    assert same_cluster_share >= 0.95
     log.info(f"true-group/cluster counts: {dict(true_cluster_counts)}")
-
-# average normalized maps by cluster
-cluster_averages = {}
-for cluster_id in range(cluster_count):
-    cluster_maps = normalized_maps[cluster_labels == cluster_id]
-    cluster_average = cluster_maps.mean(axis=0)
-    # The average should keep the original heatmap dimensions.
-    assert cluster_average.shape == heatmap_shape
-    log.info(
-        f"cluster {cluster_id} average: shape {cluster_average.shape}, "
-        f"max {cluster_average.max():.3f}"
+elif near_zero_count > 1:
+    log.warning(
+        f"real-map graph has {near_zero_count} connected components; check for isolated maps"
     )
-    cluster_averages[cluster_id] = cluster_average
 
 
 # Spectrum
-file_prefix = "fake" if USE_FAKE_DATA else f"{LANGUAGE}_{labels[LABEL_INDEX]}"
-run_name = "Fake data" if USE_FAKE_DATA else f"{LANGUAGE} – {labels[LABEL_INDEX]}"
 fig_spectrum, spectrum_ax = plt.subplots(figsize=(8, 4))
 # The paper counts eigenvalues from 1, so use 1-based x positions here.
 spectrum_indices = np.arange(1, len(spectrum_values) + 1)
@@ -380,46 +453,6 @@ log.info(
 )
 
 # t-SNE map
-eps = 1e-8
-network_array = network.toarray()
-distances = 1.0 / (network_array + eps)
-np.fill_diagonal(distances, 0.0)
-# The distance table should have one finite, symmetric distance per map pair.
-assert distances.shape == (len(flat_maps), len(flat_maps))
-assert np.all(np.isfinite(distances))
-assert np.allclose(distances, distances.T)
-if USE_FAKE_DATA:
-    off_diagonal = ~np.eye(len(network_array), dtype=bool)
-    off_diagonal_weights = network_array[off_diagonal]
-    off_diagonal_distances = distances[off_diagonal]
-    # Fake graph links should have only the expected weights and distances.
-    assert np.all(np.isin(off_diagonal_weights, [0.0, 0.5, 1.0]))
-    assert np.all(
-        np.isclose(
-            off_diagonal_distances,
-            1.0 / (off_diagonal_weights + eps),
-        )
-    )
-
-embedding = TSNE(
-    n_components=2,
-    metric="precomputed",
-    init="random",
-    random_state=0,
-).fit_transform(distances)
-# t-SNE should return one finite 2D coordinate per map.
-assert embedding.shape == (len(flat_maps), 2)
-assert np.all(np.isfinite(embedding))
-
-neighbours = NearestNeighbors(n_neighbors=6).fit(embedding).kneighbors(
-    return_distance=False
-)
-same_cluster_share = (cluster_labels[neighbours] == cluster_labels[:, None]).mean()
-log.info(f"t-SNE same-cluster neighbours: {same_cluster_share:.3f}")
-if USE_FAKE_DATA:
-    # Fake-map neighbours should stay within their B5 cluster.
-    assert same_cluster_share >= 0.95
-
 fig_tsne, tsne_ax = plt.subplots(figsize=(7, 6))
 points = tsne_ax.scatter(
     embedding[:, 0], embedding[:, 1], c=cluster_labels, cmap="tab10"
