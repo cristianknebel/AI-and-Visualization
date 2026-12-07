@@ -14,6 +14,13 @@ from sklearn.cluster import SpectralClustering
 from sklearn.manifold import TSNE
 from sklearn.neighbors import NearestNeighbors, kneighbors_graph
 
+from spray_plots import (
+    plot_cluster_maps,
+    plot_sample_heatmaps,
+    plot_spectrum,
+    plot_tsne_map,
+)
+
 # =============================================================================
 # Settings & logging
 # =============================================================================
@@ -55,12 +62,7 @@ austria_map = sample_heatmaps[0]
 australia_map = sample_heatmaps[1]
 
 if SHOW_SAMPLE:
-    fig, axes = plt.subplots(1, 2)
-    axes[0].imshow(austria_map, cmap="jet")
-    image = axes[1].imshow(australia_map, cmap="jet")
-    axes[0].set_title(labels[0])
-    axes[1].set_title(labels[1])
-    fig.colorbar(image, ax=axes)
+    plot_sample_heatmaps(sample_heatmaps, labels)
     plt.show()
 
 with open(base_dir / "../AI4Vis/cache_at_au/meta.json", encoding="utf-8") as metadata_file:
@@ -322,130 +324,12 @@ elif near_zero_count > 1:
     )
 
 
-# Spectrum
-fig_spectrum, spectrum_ax = plt.subplots(figsize=(8, 4))
-# The paper counts eigenvalues from 1, so use 1-based x positions here.
-spectrum_indices = np.arange(1, len(spectrum_values) + 1)
-# The plot should have one index for each finite eigenvalue.
-assert spectrum_indices.shape == spectrum_values.shape
-assert np.all(np.isfinite(spectrum_values))
-# The selected gap should sit between two plotted eigenvalues.
-assert 0 <= largest_gap_index < len(spectrum_values) - 1
-spectrum_ax.plot(spectrum_indices, spectrum_values, "o-")
-# Mark the two eigenvalues on either side of the largest gap in red.
-before_gap_y = spectrum_values[largest_gap_index]
-after_gap_y = spectrum_values[largest_gap_index + 1]
-spectrum_ax.plot(
-    [cluster_count, cluster_count + 1],
-    [before_gap_y, after_gap_y],
-    "o",
-    color="tab:red",
-    zorder=3,
+# Plots & save
+fig_spectrum = plot_spectrum(
+    run_name, spectrum_values, eigenvalue_gaps, largest_gap_index, cluster_count
 )
-# The label counts eigenvalues before the largest gap, not near-zero values.
-spectrum_range = max(float(np.ptp(spectrum_values)), np.finfo(float).eps)
-annotation_offset = spectrum_range * 0.16
-before_gap_values = spectrum_values[:cluster_count]
-annotation_arrow_y = float(before_gap_values.max()) + annotation_offset
-eigenvalue_word = "eigenvalue" if cluster_count == 1 else "eigenvalues"
-cluster_word = "cluster" if cluster_count == 1 else "clusters"
-annotation_label = (
-    f"{cluster_count} {eigenvalue_word}\n"
-    f"before largest gap\n"
-    f"→ {cluster_count} {cluster_word}"
-)
-if cluster_count > 1:
-    spectrum_ax.annotate(
-        "",
-        xy=(cluster_count, annotation_arrow_y),
-        xytext=(1, annotation_arrow_y),
-        arrowprops={"arrowstyle": "<->", "color": "tab:blue"},
-    )
-    spectrum_ax.annotate(
-        annotation_label,
-        xy=((spectrum_indices[0] + cluster_count) / 2, annotation_arrow_y),
-        xytext=(0, 6),
-        textcoords="offset points",
-        ha="center",
-        va="bottom",
-        color="tab:blue",
-        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
-    )
-else:
-    spectrum_ax.text(
-        0.02,
-        0.97,
-        annotation_label,
-        transform=spectrum_ax.transAxes,
-        ha="left",
-        va="top",
-        color="tab:blue",
-        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
-    )
-# Show the largest gap between its two eigenvalues.
-spectrum_ax.axvline(cluster_count + 0.5, color="gray", linestyle="--")
-spectrum_ax.annotate(
-    "",
-    xy=(cluster_count + 1, after_gap_y),
-    xytext=(cluster_count, before_gap_y),
-    arrowprops={"arrowstyle": "<->", "color": "tab:red"},
-)
-spectrum_ax.text(
-    cluster_count + 0.65,
-    (before_gap_y + after_gap_y) / 2,
-    f"gap = {eigenvalue_gaps[largest_gap_index]:.3f}",
-    va="center",
-    color="tab:red",
-)
-spectrum_ax.set_title(f"{run_name}: Normalized Laplacian spectrum")
-# Label each eigenvalue position so the gap is easy to read.
-spectrum_ax.set_xlabel("Eigenvalue index (1-based)")
-spectrum_ax.set_ylabel("Eigenvalue")
-spectrum_ax.set_xticks(spectrum_indices)
-spectrum_ax.grid(alpha=0.25)
-spectrum_ax.set_ylim(
-    bottom=-annotation_offset / 2,
-    top=max(
-        float(spectrum_values.max()) + annotation_offset / 2,
-        annotation_arrow_y + 2 * annotation_offset,
-    ),
-)
-fig_spectrum.tight_layout()
-log.info(
-    f"Spectrum figure: {len(spectrum_values)} eigenvalues, "
-    f"gap marked between {cluster_count} and {cluster_count + 1}"
-)
-
-# Cluster maps
-fig_maps, map_axes = plt.subplots(
-    1, cluster_count, squeeze=False, figsize=(3.3 * cluster_count, 3), layout="constrained"
-)
-shared_max = max(average.max() for average in cluster_averages.values())
-assert np.isfinite(shared_max) and shared_max > 0
-for axis, (cluster_id, cluster_average) in zip(map_axes[0], cluster_averages.items()):
-    image = axis.imshow(cluster_average, cmap="jet", vmin=0, vmax=shared_max)
-    axis.set_title(f"Cluster {cluster_id} (n={cluster_sizes[cluster_id]})")
-    axis.set_xticks([])
-    axis.set_yticks([])
-
-colorbar = fig_maps.colorbar(image, ax=list(map_axes[0]))
-colorbar.set_label("Share of the map's total heat")
-fig_maps.suptitle(f"{run_name}: Cluster-average heatmaps")
-log.info(
-    f"Cluster maps figure: {cluster_count} clusters, shared color scale 0..{shared_max:.3f}"
-)
-
-# t-SNE map
-fig_tsne, tsne_ax = plt.subplots(figsize=(7, 6))
-points = tsne_ax.scatter(
-    embedding[:, 0], embedding[:, 1], c=cluster_labels, cmap="tab10"
-)
-tsne_ax.set_title(f"{run_name}: t-SNE map")
-tsne_ax.set_xlabel("t-SNE 1 (no units)")
-tsne_ax.set_ylabel("t-SNE 2 (no units)")
-handles, legend_labels = points.legend_elements()
-tsne_ax.legend(handles, legend_labels, title="Cluster")
-log.info(f"t-SNE figure: {embedding.shape}")
+fig_maps = plot_cluster_maps(run_name, cluster_averages, cluster_sizes)
+fig_tsne = plot_tsne_map(run_name, embedding, cluster_labels)
 
 if SAVE_FIGURES:
     figures_dir = base_dir / "figures"
