@@ -45,7 +45,7 @@ def build_knn_network(normalized_maps, label, n_neighbors=10):
     return network
 
 
-def compute_laplacian_spectrum(network, label, spectrum_size=10):
+def compute_laplacian_spectrum(network, label, spectrum_size=20):
     """Compute normalized Laplacian eigenvalues and infer cluster count from largest gap."""
     eigenvalues = np.linalg.eigvalsh(laplacian(network, normed=True))
     assert np.all(eigenvalues >= -1e-10) and np.all(eigenvalues <= 2 + 1e-10)

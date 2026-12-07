@@ -1,4 +1,4 @@
-"""SpRAy on Grad-CAM heatmaps — sequential runner script."""
+"""Run SpRAy on Grad-CAM heatmaps."""
 
 import json
 import logging

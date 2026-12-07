@@ -42,27 +42,16 @@ def plot_spectrum(label, spectrum_values, cluster_count, ax=None):
             xytext=(1, arrow_y),
             arrowprops={"arrowstyle": "<->", "color": "tab:blue"},
         )
-        ax.annotate(
-            annotation,
-            xy=((spectrum_indices[0] + cluster_count) / 2, arrow_y),
-            xytext=(0, 6),
-            textcoords="offset points",
-            ha="center",
-            va="bottom",
-            color="tab:blue",
-            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
-        )
-    else:
-        ax.text(
-            0.02,
-            0.97,
-            annotation,
-            transform=ax.transAxes,
-            ha="left",
-            va="top",
-            color="tab:blue",
-            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
-        )
+    ax.text(
+        0.02,
+        0.97,
+        annotation,
+        transform=ax.transAxes,
+        ha="left",
+        va="top",
+        color="tab:blue",
+        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
+    )
 
     ax.axvline(cluster_count + 0.5, color="gray", linestyle="--")
     ax.annotate(
