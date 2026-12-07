@@ -89,17 +89,16 @@ def compute_laplacian_spectrum(network, label, spectrum_size=10):
     near_zero_count = int((eigenvalues < 1e-8).sum())
     spectrum_values = eigenvalues[:spectrum_size]
     assert len(spectrum_values) >= 2
-    eigenvalue_gaps = np.diff(spectrum_values)
-    largest_gap_index = int(eigenvalue_gaps.argmax())
-    cluster_count = largest_gap_index + 1
+    gaps = np.diff(spectrum_values)
+    cluster_count = int(gaps.argmax()) + 1
 
     log.info(f"{label}: first {spectrum_size} eigenvalues: {spectrum_values.round(3)}")
     log.info(f"{label}: graph components (near-zero eigenvalues): {near_zero_count}")
     log.info(
-        f"{label}: largest eigengap: {eigenvalue_gaps[largest_gap_index]:.3f}, "
+        f"{label}: largest eigengap: {gaps[cluster_count - 1]:.3f}, "
         f"after eigenvalue {cluster_count}; inferred clusters: {cluster_count}"
     )
-    return spectrum_values, eigenvalue_gaps, largest_gap_index, near_zero_count, cluster_count
+    return spectrum_values, near_zero_count, cluster_count
 
 
 def cluster_maps(network, normalized_maps, cluster_count, label):
@@ -147,9 +146,7 @@ def analyze_maps(maps, label):
     """Run all 5 SpRAy math steps on one set of 7x7 heatmaps (used by test_spray.py)."""
     normalized_maps = normalize_maps(maps, label)
     network = build_knn_network(normalized_maps, label)
-    spectrum_values, eigenvalue_gaps, largest_gap_index, near_zero_count, cluster_count = (
-        compute_laplacian_spectrum(network, label)
-    )
+    spectrum_values, near_zero_count, cluster_count = compute_laplacian_spectrum(network, label)
     cluster_labels, cluster_sizes, cluster_averages = cluster_maps(
         network, normalized_maps, cluster_count, label
     )
@@ -157,8 +154,6 @@ def analyze_maps(maps, label):
     return {
         "label": label,
         "spectrum_values": spectrum_values,
-        "eigenvalue_gaps": eigenvalue_gaps,
-        "largest_gap_index": largest_gap_index,
         "near_zero_count": near_zero_count,
         "cluster_count": cluster_count,
         "cluster_labels": cluster_labels,
@@ -206,9 +201,7 @@ if __name__ == "__main__":
     # --- 3. Run SpRAy pipeline sequentially ---
     normalized_maps = normalize_maps(heatmaps[:, LABEL_INDEX], run_name)
     network = build_knn_network(normalized_maps, run_name)
-    spectrum_values, eigenvalue_gaps, largest_gap_index, near_zero_count, cluster_count = (
-        compute_laplacian_spectrum(network, run_name)
-    )
+    spectrum_values, near_zero_count, cluster_count = compute_laplacian_spectrum(network, run_name)
     if near_zero_count > 1:
         log.warning(f"{run_name}: graph has {near_zero_count} components; check for isolated maps")
     cluster_labels, cluster_sizes, cluster_averages = cluster_maps(
@@ -217,9 +210,7 @@ if __name__ == "__main__":
     embedding, same_cluster_share = embed_tsne(network, cluster_labels, run_name)
 
     # --- 4. Plot & save ---
-    fig_spectrum = plot_spectrum(
-        run_name, spectrum_values, eigenvalue_gaps, largest_gap_index, cluster_count
-    )
+    fig_spectrum = plot_spectrum(run_name, spectrum_values, cluster_count)
     fig_maps = plot_cluster_maps(run_name, cluster_averages, cluster_sizes)
     fig_tsne = plot_tsne_map(run_name, embedding, cluster_labels)
 

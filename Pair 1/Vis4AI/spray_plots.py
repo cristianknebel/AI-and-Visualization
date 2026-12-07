@@ -14,18 +14,19 @@ def plot_sample_heatmaps(sample_heatmaps, labels):
     return fig
 
 
-def plot_spectrum(label, spectrum_values, eigenvalue_gaps, largest_gap_index, cluster_count):
+def plot_spectrum(label, spectrum_values, cluster_count):
     """Plot the normalized Laplacian spectrum and highlight the largest eigengap."""
     spectrum_indices = np.arange(1, len(spectrum_values) + 1)
     assert spectrum_indices.shape == spectrum_values.shape
     assert np.all(np.isfinite(spectrum_values))
-    assert 0 <= largest_gap_index < len(spectrum_values) - 1
+    assert 1 <= cluster_count < len(spectrum_values)
 
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.plot(spectrum_indices, spectrum_values, "o-")
 
-    before_gap_y = spectrum_values[largest_gap_index]
-    after_gap_y = spectrum_values[largest_gap_index + 1]
+    before_gap_y = spectrum_values[cluster_count - 1]
+    after_gap_y = spectrum_values[cluster_count]
+    gap = after_gap_y - before_gap_y
     ax.plot(
         [cluster_count, cluster_count + 1],
         [before_gap_y, after_gap_y],
@@ -80,7 +81,7 @@ def plot_spectrum(label, spectrum_values, eigenvalue_gaps, largest_gap_index, cl
     ax.text(
         cluster_count + 0.65,
         (before_gap_y + after_gap_y) / 2,
-        f"gap = {eigenvalue_gaps[largest_gap_index]:.3f}",
+        f"gap = {gap:.3f}",
         va="center",
         color="tab:red",
     )
