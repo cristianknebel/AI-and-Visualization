@@ -138,3 +138,21 @@ def analyze_maps(maps, label):
         "embedding": embedding,
         "same_cluster_share": same_cluster_share,
     }
+
+
+def compare_heatmaps(maps_a, maps_b):
+    """Compare paired 7x7 heatmaps by per-photo correlation and hottest-cell match."""
+    maps_a = np.asarray(maps_a)
+    maps_b = np.asarray(maps_b)
+    assert maps_a.shape == maps_b.shape and maps_a.shape[1:] == HEATMAP_SHAPE
+
+    flat_a = maps_a.reshape(len(maps_a), -1)
+    flat_b = maps_b.reshape(len(maps_b), -1)
+
+    # Per-photo correlation between the two 49-cell maps (1.0 = identical pattern)
+    correlations = np.array([np.corrcoef(a, b)[0, 1] for a, b in zip(flat_a, flat_b)])
+    assert np.all(np.isfinite(correlations))
+
+    # Whether both maps put their single hottest cell in the exact same grid spot
+    same_peak = flat_a.argmax(axis=1) == flat_b.argmax(axis=1)
+    return correlations, same_peak

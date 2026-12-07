@@ -1,6 +1,7 @@
 """Matplotlib figure builders for SpRAy on Grad-CAM heatmaps."""
 
 import matplotlib.pyplot as plt
+from matplotlib.layout_engine import ConstrainedLayoutEngine
 import numpy as np
 
 
@@ -140,4 +141,44 @@ def plot_comparison(results, title="SpRAy: Expected (Synthetic) vs. Actual (CLIP
     for col, result in enumerate(results):
         plot_spectrum_and_tsne(result, axes[0, col], axes[1, col])
     fig.suptitle(title, fontsize=13, fontweight="bold")
+    return fig
+
+
+def plot_flip_example(en_png_path, de_png_path, title):
+    """Stack one flipped photo's EN and DE Grad-CAM overlay PNGs vertically."""
+    fig, axes = plt.subplots(2, 1, figsize=(10, 7.2), layout="constrained")
+    for ax, png_path, language in zip(axes, (en_png_path, de_png_path), ("EN", "DE")):
+        ax.imshow(plt.imread(png_path))
+        ax.set_ylabel(language, fontsize=12, fontweight="bold", rotation=0, labelpad=20, va="center")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        # Hide frame borders around the embedded PNGs
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+    fig.suptitle(title, fontsize=13, fontweight="bold")
+    return fig
+
+
+def plot_flip_avg_maps(en_average, de_average, en_label, de_label, title):
+    """Plot average EN vs. DE 7x7 heatmaps and their difference on the same scale."""
+    fig, axes = plt.subplots(1, 3, figsize=(11.2, 3.4))
+    fig.set_layout_engine(ConstrainedLayoutEngine(wspace=0.08))
+    shared_max = max(float(en_average.max()), float(de_average.max()))
+    assert np.isfinite(shared_max) and shared_max > 0
+
+    en_image = axes[0].imshow(en_average, cmap="jet", vmin=0, vmax=shared_max)
+    axes[0].set_title(en_label)
+    axes[1].imshow(de_average, cmap="jet", vmin=0, vmax=shared_max)
+    axes[1].set_title(de_label)
+    # Use the same magnitude scale as the averages so tiny differences stay pale
+    diff_image = axes[2].imshow(de_average - en_average, cmap="RdBu_r", vmin=-shared_max, vmax=shared_max)
+    axes[2].set_title("Difference (DE − EN)")
+
+    for ax in axes:
+        ax.set_xticks([])
+        ax.set_yticks([])
+
+    fig.colorbar(en_image, ax=list(axes[:2]), label="Share of the map's total heat")
+    fig.colorbar(diff_image, ax=axes[2], label="DE − EN")
+    fig.suptitle(title, fontsize=12, fontweight="bold")
     return fig
