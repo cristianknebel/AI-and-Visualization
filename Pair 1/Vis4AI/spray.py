@@ -33,7 +33,6 @@ LABEL_SETS = {
 }
 HEATMAP_SHAPE = (7, 7)
 RANDOM_SEED = 0
-SAMPLE_FILENAME = "Australia_test_000.npy"
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(message)s")
 log = logging.getLogger("spray")
@@ -157,14 +156,6 @@ if __name__ == "__main__":
     file_prefix = f"{LANGUAGE}_{labels[LABEL_INDEX]}"
 
     # --- 2. Load metadata & heatmaps ---
-    sample_heatmaps = np.load(heatmap_dir / f"gradcam_{SAMPLE_FILENAME}")
-    log.info(f"one photo: {sample_heatmaps.shape}, values {sample_heatmaps.min()}..{sample_heatmaps.max()}")
-    if sample_heatmaps.shape != (2, *HEATMAP_SHAPE) or sample_heatmaps.min() < 0 or sample_heatmaps.max() > 1:
-        log.warning(f"one photo: expected (2, {HEATMAP_SHAPE}) with values 0..1")
-
-    if SHOW_SAMPLE:
-        plot_sample_heatmaps(sample_heatmaps, labels)
-
     with open(base_dir / "../AI4Vis/cache_at_au/meta.json", encoding="utf-8") as metadata_file:
         metadata = json.load(metadata_file)
     countries = Counter(photo["country"] for photo in metadata)
@@ -174,10 +165,9 @@ if __name__ == "__main__":
     heatmap_names = [photo["file"].replace(".jpg", ".npy") for photo in metadata]
     heatmaps = np.stack([np.load(heatmap_dir / f"gradcam_{name}") for name in heatmap_names])
     assert heatmaps.shape == (len(metadata), 2, *HEATMAP_SHAPE)
-    if np.array_equal(heatmaps[heatmap_names.index(SAMPLE_FILENAME)], sample_heatmaps):
-        log.info(f"loading order checked: {SAMPLE_FILENAME} matches the one photo")
-    else:
-        log.warning(f"loading order: {SAMPLE_FILENAME} does not match the one photo")
+
+    if SHOW_SAMPLE:
+        plot_sample_heatmaps(heatmaps[0], labels)
 
     # --- 3. Run SpRAy pipeline sequentially ---
     normalized_maps = normalize_maps(heatmaps[:, LABEL_INDEX], run_name)
