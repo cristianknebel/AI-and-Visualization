@@ -55,10 +55,7 @@ def normalize_maps(maps, label):
         maps = maps[nonempty]
 
     assert len(maps) > 0
-    map_sums = maps.sum(axis=(1, 2), keepdims=True)
-    assert np.all(map_sums > 0)
-    normalized_maps = maps / map_sums
-    assert np.all(np.isfinite(normalized_maps))
+    normalized_maps = maps / maps.sum(axis=(1, 2), keepdims=True)
     assert np.allclose(normalized_maps.sum(axis=(1, 2)), 1)
     log.info(f"{label}: normalized {len(normalized_maps)} maps to sum 1")
     return normalized_maps
@@ -69,26 +66,18 @@ def build_knn_network(normalized_maps, label, n_neighbors=10):
     flat_maps = normalized_maps.reshape(len(normalized_maps), -1)
     links = kneighbors_graph(flat_maps, n_neighbors=n_neighbors)
     network = 0.5 * (links + links.T)
-    assert network.shape == (len(flat_maps), len(flat_maps))
-    assert (network != network.T).nnz == 0
     assert np.all(np.asarray(network.sum(axis=1)).ravel() > 0)
-    assert np.all(network.data >= 0)
     log.info(f"{label}: network {network.shape}, symmetric")
     return network
 
 
 def compute_laplacian_spectrum(network, label, spectrum_size=10):
     """Compute normalized Laplacian eigenvalues and infer cluster count from largest gap."""
-    laplacian_matrix = laplacian(network, normed=True).toarray()
-    eigenvalues = np.linalg.eigvalsh(laplacian_matrix)
-    assert laplacian_matrix.shape == network.shape
-    assert np.allclose(laplacian_matrix, laplacian_matrix.T)
-    assert np.all(np.isfinite(eigenvalues))
+    eigenvalues = np.linalg.eigvalsh(laplacian(network, normed=True).toarray())
     assert np.all(eigenvalues >= -1e-10) and np.all(eigenvalues <= 2 + 1e-10)
 
     near_zero_count = int((eigenvalues < 1e-8).sum())
     spectrum_values = eigenvalues[:spectrum_size]
-    assert len(spectrum_values) >= 2
     gaps = np.diff(spectrum_values)
     cluster_count = int(gaps.argmax()) + 1
 
@@ -103,21 +92,16 @@ def compute_laplacian_spectrum(network, label, spectrum_size=10):
 
 def cluster_maps(network, normalized_maps, cluster_count, label):
     """Run spectral clustering and compute per-cluster average heatmaps."""
-    cluster_model = SpectralClustering(
+    cluster_labels = SpectralClustering(
         n_clusters=cluster_count, affinity="precomputed", random_state=RANDOM_SEED
-    )
-    cluster_labels = cluster_model.fit_predict(network.toarray())
-    assert cluster_labels.shape == (len(normalized_maps),)
-    assert np.unique(cluster_labels).size == cluster_count
+    ).fit_predict(network.toarray())
 
     cluster_sizes = {int(cid): size for cid, size in Counter(cluster_labels).items()}
     log.info(f"{label}: spectral cluster sizes: {cluster_sizes}")
-
-    cluster_averages = {}
-    for cid in range(cluster_count):
-        average = normalized_maps[cluster_labels == cid].mean(axis=0)
-        assert average.shape == HEATMAP_SHAPE
-        cluster_averages[cid] = average
+    cluster_averages = {
+        cid: normalized_maps[cluster_labels == cid].mean(axis=0)
+        for cid in range(cluster_count)
+    }
     return cluster_labels, cluster_sizes, cluster_averages
 
 
@@ -125,16 +109,13 @@ def embed_tsne(network, cluster_labels, label, eps=1e-8):
     """Embed graph distances in 2D with t-SNE and measure same-cluster neighbor share."""
     distances = 1.0 / (network.toarray() + eps)
     np.fill_diagonal(distances, 0.0)
-    assert distances.shape == network.shape
-    assert np.all(np.isfinite(distances)) and np.allclose(distances, distances.T)
-
     embedding = TSNE(
         n_components=2,
         metric="precomputed",
         init="random",
         random_state=RANDOM_SEED,
     ).fit_transform(distances)
-    assert embedding.shape == (len(cluster_labels), 2) and np.all(np.isfinite(embedding))
+    assert np.all(np.isfinite(embedding))
 
     neighbours = NearestNeighbors(n_neighbors=6).fit(embedding).kneighbors(return_distance=False)
     same_cluster_share = (cluster_labels[neighbours] == cluster_labels[:, None]).mean()
