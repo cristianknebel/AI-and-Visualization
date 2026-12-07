@@ -18,6 +18,7 @@ from sklearn.neighbors import NearestNeighbors, kneighbors_graph
 DEBUG = False  # Set to True to show debug messages.
 SHOW_SAMPLE = False
 USE_FAKE_DATA = True
+SAVE_FIGURES = True
 LANGUAGE = "EN"  # "EN" or "DE"
 LABEL_INDEX = 0  # 0 = Austria/Österreich, 1 = Australia/Australien
 LABEL_SETS = {
@@ -262,7 +263,9 @@ for cluster_id in range(cluster_count):
     )
     cluster_averages[cluster_id] = cluster_average
 
+
 # Spectrum
+file_prefix = "fake" if USE_FAKE_DATA else f"{LANGUAGE}_{labels[LABEL_INDEX]}"
 run_name = "Fake data" if USE_FAKE_DATA else f"{LANGUAGE} – {labels[LABEL_INDEX]}"
 fig_spectrum, spectrum_ax = plt.subplots(figsize=(8, 4))
 # The paper counts eigenvalues from 1, so use 1-based x positions here.
@@ -286,8 +289,15 @@ spectrum_ax.plot(
 # The label counts eigenvalues before the largest gap, not near-zero values.
 spectrum_range = max(float(np.ptp(spectrum_values)), np.finfo(float).eps)
 annotation_offset = spectrum_range * 0.16
-annotation_arrow_y = float(spectrum_values.min()) - annotation_offset
-annotation_text_y = annotation_arrow_y - annotation_offset
+before_gap_values = spectrum_values[:cluster_count]
+annotation_arrow_y = float(before_gap_values.max()) + annotation_offset
+eigenvalue_word = "eigenvalue" if cluster_count == 1 else "eigenvalues"
+cluster_word = "cluster" if cluster_count == 1 else "clusters"
+annotation_label = (
+    f"{cluster_count} {eigenvalue_word}\n"
+    f"before largest gap\n"
+    f"→ {cluster_count} {cluster_word}"
+)
 if cluster_count > 1:
     spectrum_ax.annotate(
         "",
@@ -295,15 +305,27 @@ if cluster_count > 1:
         xytext=(1, annotation_arrow_y),
         arrowprops={"arrowstyle": "<->", "color": "tab:blue"},
     )
-spectrum_ax.text(
-    (cluster_count + 1) / 2,
-    annotation_text_y,
-    f"{cluster_count} eigenvalues before largest gap\n"
-    f"→ {cluster_count} clusters",
-    ha="center",
-    va="top",
-    color="tab:blue",
-)
+    spectrum_ax.annotate(
+        annotation_label,
+        xy=((spectrum_indices[0] + cluster_count) / 2, annotation_arrow_y),
+        xytext=(0, 6),
+        textcoords="offset points",
+        ha="center",
+        va="bottom",
+        color="tab:blue",
+        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
+    )
+else:
+    spectrum_ax.text(
+        0.02,
+        0.97,
+        annotation_label,
+        transform=spectrum_ax.transAxes,
+        ha="left",
+        va="top",
+        color="tab:blue",
+        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
+    )
 # Show the largest gap between its two eigenvalues.
 spectrum_ax.axvline(cluster_count + 0.5, color="gray", linestyle="--")
 spectrum_ax.annotate(
@@ -325,7 +347,13 @@ spectrum_ax.set_xlabel("Eigenvalue index (1-based)")
 spectrum_ax.set_ylabel("Eigenvalue")
 spectrum_ax.set_xticks(spectrum_indices)
 spectrum_ax.grid(alpha=0.25)
-spectrum_ax.set_ylim(bottom=annotation_text_y - 2 * annotation_offset)
+spectrum_ax.set_ylim(
+    bottom=-annotation_offset / 2,
+    top=max(
+        float(spectrum_values.max()) + annotation_offset / 2,
+        annotation_arrow_y + 2 * annotation_offset,
+    ),
+)
 fig_spectrum.tight_layout()
 log.info(
     f"Spectrum figure: {len(spectrum_values)} eigenvalues, "
@@ -402,5 +430,13 @@ tsne_ax.set_ylabel("t-SNE 2 (no units)")
 handles, legend_labels = points.legend_elements()
 tsne_ax.legend(handles, legend_labels, title="Cluster")
 log.info(f"t-SNE figure: {embedding.shape}")
+
+if SAVE_FIGURES:
+    figures_dir = base_dir / "figures"
+    figures_dir.mkdir(exist_ok=True)
+    fig_spectrum.savefig(figures_dir / f"{file_prefix}_spectrum.png", dpi=150, bbox_inches="tight")
+    fig_maps.savefig(figures_dir / f"{file_prefix}_cluster_maps.png", dpi=150, bbox_inches="tight")
+    fig_tsne.savefig(figures_dir / f"{file_prefix}_tsne.png", dpi=150, bbox_inches="tight")
+    log.info(f"saved figures to {figures_dir} with prefix {file_prefix}")
 
 plt.show()
