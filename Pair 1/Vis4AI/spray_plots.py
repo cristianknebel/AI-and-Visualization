@@ -29,6 +29,7 @@ def plot_spectrum(label, spectrum_values, cluster_count, ax=None):
         zorder=3,
     )
 
+    # Total vertical height of the curve (max - min), avoiding zero if all values were equal
     spectrum_range = max(float(np.ptp(spectrum_values)), np.finfo(float).eps)
     offset = spectrum_range * 0.16
     arrow_y = float(spectrum_values[:cluster_count].max()) + offset

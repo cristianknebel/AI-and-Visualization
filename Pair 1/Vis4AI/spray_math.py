@@ -29,6 +29,7 @@ def normalize_maps(maps, label):
         maps = maps[nonempty]
 
     assert len(maps) > 0
+    # Divide each 7x7 map by its own sum so values become shares totaling 1
     normalized_maps = maps / maps.sum(axis=(1, 2), keepdims=True)
     assert np.allclose(normalized_maps.sum(axis=(1, 2)), 1)
     log.info(f"{label}: normalized {len(normalized_maps)} maps to sum 1")
@@ -37,6 +38,7 @@ def normalize_maps(maps, label):
 
 def build_knn_network(normalized_maps, label, n_neighbors=10):
     """Build a symmetric k-nearest-neighbor similarity matrix over flattened maps."""
+    # Flatten each 7x7 map to 49 numbers, link its k closest maps, then average to make links two-way
     flat_maps = normalized_maps.reshape(len(normalized_maps), -1)
     links = kneighbors_graph(flat_maps, n_neighbors=n_neighbors)
     network = (0.5 * (links + links.T)).toarray()
@@ -47,9 +49,11 @@ def build_knn_network(normalized_maps, label, n_neighbors=10):
 
 def compute_laplacian_spectrum(network, label, spectrum_size=20):
     """Compute normalized Laplacian eigenvalues and infer cluster count from largest gap."""
+    # Compute eigenvalues of the normalized graph Laplacian (sorted smallest to largest)
     eigenvalues = np.linalg.eigvalsh(laplacian(network, normed=True))
     assert np.all(eigenvalues >= -1e-10) and np.all(eigenvalues <= 2 + 1e-10)
 
+    # Near-zero eigenvalues count separate graph pieces; biggest jump (eigengap) suggests cluster count
     near_zero_count = int((eigenvalues < 1e-8).sum())
     spectrum_values = eigenvalues[:spectrum_size]
     gaps = np.diff(spectrum_values)
@@ -81,6 +85,7 @@ def cluster_maps(network, normalized_maps, cluster_count, label):
 
 def embed_tsne(network, cluster_labels, label, eps=1e-8):
     """Embed graph distances in 2D with t-SNE and measure same-cluster neighbor share."""
+    # Convert link strength to distance (strong link = short distance; eps prevents dividing by zero)
     distances = 1.0 / (network + eps)
     np.fill_diagonal(distances, 0.0)
     embedding = TSNE(
@@ -91,7 +96,8 @@ def embed_tsne(network, cluster_labels, label, eps=1e-8):
     ).fit_transform(distances)
     assert np.all(np.isfinite(embedding))
 
-    neighbours = NearestNeighbors(n_neighbors=6).fit(embedding).kneighbors(return_distance=False)
+    # Check how often each point's 5 closest other 2D neighbors belong to the same cluster (skip self at col 0)
+    neighbours = NearestNeighbors(n_neighbors=6).fit(embedding).kneighbors(return_distance=False)[:, 1:]
     same_cluster_share = (cluster_labels[neighbours] == cluster_labels[:, None]).mean()
     log.info(f"{label}: t-SNE same-cluster neighbours: {same_cluster_share:.3f}")
     return embedding, same_cluster_share

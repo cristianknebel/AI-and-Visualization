@@ -7,9 +7,16 @@ or `python -m pytest` from this folder).
 
 from collections import Counter
 
+import numpy as np
 import pytest
 
-from spray_math import HEATMAP_SHAPE, analyze_maps, make_synthetic_maps
+from spray_math import (
+    HEATMAP_SHAPE,
+    analyze_maps,
+    compare_heatmaps,
+    make_synthetic_maps,
+    normalize_maps,
+)
 
 # Synthetic maps
 SYNTHETIC_SPOTS = ((0, 0), (2, 2), (4, 4))  # Top-left corner of each spot.
@@ -72,3 +79,24 @@ def test_tsne_neighbours_share_their_cluster(synthetic):
     _, _, result = synthetic
     # Synthetic-map neighbors in the t-SNE map should share their cluster.
     assert result["same_cluster_share"] >= SYNTHETIC_NEIGHBOR_SHARE
+
+
+def test_compare_heatmaps_identical_and_shifted(synthetic):
+    synthetic_maps, _, _ = synthetic
+    correlations, same_peak = compare_heatmaps(synthetic_maps, synthetic_maps)
+    # Comparing any map with itself should give correlation 1.0 and the exact same hottest cell.
+    assert np.allclose(correlations, 1.0)
+    assert same_peak.all()
+
+    # Comparing group 0 (top-left spot) against group 2 (bottom-right spot) should drop correlation and peak match.
+    shifted_corr, shifted_peak = compare_heatmaps(synthetic_maps[:MAPS_PER_GROUP], synthetic_maps[-MAPS_PER_GROUP:])
+    assert (shifted_corr < 0.5).all()
+    assert not shifted_peak.any()
+
+
+def test_normalize_maps_drops_all_zero_maps(synthetic):
+    synthetic_maps, _, _ = synthetic
+    with_empty = np.concatenate([synthetic_maps[:2], np.zeros((1, *HEATMAP_SHAPE))])
+    cleaned = normalize_maps(with_empty, "ZeroCheck")
+    assert len(cleaned) == 2
+    assert np.allclose(cleaned.sum(axis=(1, 2)), 1.0)
