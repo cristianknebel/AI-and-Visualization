@@ -7,7 +7,6 @@ import numpy as np
 def plot_spectrum(label, spectrum_values, cluster_count, ax=None):
     """Plot the normalized Laplacian spectrum and highlight the largest eigengap."""
     spectrum_indices = np.arange(1, len(spectrum_values) + 1)
-    assert spectrum_indices.shape == spectrum_values.shape
     assert np.all(np.isfinite(spectrum_values))
     assert 1 <= cluster_count < len(spectrum_values)
 

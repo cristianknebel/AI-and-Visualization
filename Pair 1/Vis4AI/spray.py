@@ -39,7 +39,7 @@ log.setLevel(logging.INFO)
 # =============================================================================
 if __name__ == "__main__":
     # --- 1. Paths & run label ---
-    base_dir = Path(__file__).parent if "__file__" in globals() else Path.cwd()
+    base_dir = Path(__file__).parent
     labels = LABEL_SETS[LANGUAGE]
     heatmap_dir = base_dir / "gradcam_output" / "_".join(labels)
     run_name = f"{LANGUAGE} – {labels[LABEL_INDEX]}"
@@ -52,8 +52,9 @@ if __name__ == "__main__":
     splits = Counter(photo["split"] for photo in metadata)
     log.info(f"meta: {len(metadata)} photos | countries: {dict(countries)}, splits: {dict(splits)}")
 
-    heatmap_names = [photo["file"].replace(".jpg", ".npy") for photo in metadata]
-    heatmaps = np.stack([np.load(heatmap_dir / f"gradcam_{name}") for name in heatmap_names])
+    heatmaps = np.stack(
+        [np.load(heatmap_dir / f"gradcam_{Path(photo['file']).stem}.npy") for photo in metadata]
+    )
     assert heatmaps.shape == (len(metadata), 2, *HEATMAP_SHAPE)
 
     # --- 3. Run SpRAy pipeline sequentially ---

@@ -36,18 +36,18 @@ def normalize_maps(maps, label):
 
 
 def build_knn_network(normalized_maps, label, n_neighbors=10):
-    """Build a symmetric k-nearest-neighbor similarity graph over flattened maps."""
+    """Build a symmetric k-nearest-neighbor similarity matrix over flattened maps."""
     flat_maps = normalized_maps.reshape(len(normalized_maps), -1)
     links = kneighbors_graph(flat_maps, n_neighbors=n_neighbors)
-    network = 0.5 * (links + links.T)
-    assert np.all(np.asarray(network.sum(axis=1)).ravel() > 0)
+    network = (0.5 * (links + links.T)).toarray()
+    assert np.all(network.sum(axis=1) > 0)
     log.info(f"{label}: network {network.shape}, symmetric")
     return network
 
 
 def compute_laplacian_spectrum(network, label, spectrum_size=10):
     """Compute normalized Laplacian eigenvalues and infer cluster count from largest gap."""
-    eigenvalues = np.linalg.eigvalsh(laplacian(network, normed=True).toarray())
+    eigenvalues = np.linalg.eigvalsh(laplacian(network, normed=True))
     assert np.all(eigenvalues >= -1e-10) and np.all(eigenvalues <= 2 + 1e-10)
 
     near_zero_count = int((eigenvalues < 1e-8).sum())
@@ -68,7 +68,7 @@ def cluster_maps(network, normalized_maps, cluster_count, label):
     """Run spectral clustering and compute per-cluster average heatmaps."""
     cluster_labels = SpectralClustering(
         n_clusters=cluster_count, affinity="precomputed", random_state=RANDOM_SEED
-    ).fit_predict(network.toarray())
+    ).fit_predict(network)
 
     cluster_sizes = {int(cid): size for cid, size in Counter(cluster_labels).items()}
     log.info(f"{label}: spectral cluster sizes: {cluster_sizes}")
@@ -81,7 +81,7 @@ def cluster_maps(network, normalized_maps, cluster_count, label):
 
 def embed_tsne(network, cluster_labels, label, eps=1e-8):
     """Embed graph distances in 2D with t-SNE and measure same-cluster neighbor share."""
-    distances = 1.0 / (network.toarray() + eps)
+    distances = 1.0 / (network + eps)
     np.fill_diagonal(distances, 0.0)
     embedding = TSNE(
         n_components=2,
