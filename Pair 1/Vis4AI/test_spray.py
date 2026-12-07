@@ -7,10 +7,9 @@ or `python -m pytest` from this folder).
 
 from collections import Counter
 
-import numpy as np
 import pytest
 
-from spray_math import HEATMAP_SHAPE, RANDOM_SEED, analyze_maps
+from spray_math import HEATMAP_SHAPE, analyze_maps, make_synthetic_maps
 
 # Synthetic maps
 SYNTHETIC_SPOTS = ((0, 0), (2, 2), (4, 4))  # Top-left corner of each spot.
@@ -23,26 +22,15 @@ SYNTHETIC_NEIGHBOR_SHARE = 0.95  # Minimum same-cluster neighbor share for synth
 pytestmark = pytest.mark.filterwarnings("ignore:Graph is not fully connected")
 
 
-def make_synthetic_maps():
-    """Make synthetic heatmaps with one localized spot per true group."""
-    rng = np.random.default_rng(RANDOM_SEED)
-    synthetic_maps = []
-    true_groups = []
-
-    for true_group, (row, col) in enumerate(SYNTHETIC_SPOTS):
-        for _ in range(MAPS_PER_GROUP):
-            heatmap_grid = rng.uniform(0, SYNTHETIC_NOISE_MAX, size=HEATMAP_SHAPE)
-            heatmap_grid[row:row + SPOT_SIZE, col:col + SPOT_SIZE] += 1
-            synthetic_maps.append(heatmap_grid)
-            true_groups.append(true_group)
-
-    return np.asarray(synthetic_maps), np.asarray(true_groups)
-
-
 @pytest.fixture(scope="module")
 def synthetic():
     """Run the analysis once on the synthetic maps, shared by all tests below."""
-    synthetic_maps, true_groups = make_synthetic_maps()
+    synthetic_maps, true_groups = make_synthetic_maps(
+        spots=SYNTHETIC_SPOTS,
+        maps_per_group=MAPS_PER_GROUP,
+        noise_max=SYNTHETIC_NOISE_MAX,
+        spot_size=SPOT_SIZE,
+    )
     result = analyze_maps(synthetic_maps, "Synthetic")
     return synthetic_maps, true_groups, result
 

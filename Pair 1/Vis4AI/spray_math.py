@@ -97,6 +97,27 @@ def embed_tsne(network, cluster_labels, label, eps=1e-8):
     return embedding, same_cluster_share
 
 
+def make_synthetic_maps(
+    spots=((0, 0), (2, 2), (4, 4)),
+    maps_per_group=30,
+    noise_max=0.1,
+    spot_size=3,
+):
+    """Make synthetic heatmaps with one localized spot per true group."""
+    rng = np.random.default_rng(RANDOM_SEED)
+    synthetic_maps = []
+    true_groups = []
+
+    for true_group, (row, col) in enumerate(spots):
+        for _ in range(maps_per_group):
+            heatmap_grid = rng.uniform(0, noise_max, size=HEATMAP_SHAPE)
+            heatmap_grid[row:row + spot_size, col:col + spot_size] += 1
+            synthetic_maps.append(heatmap_grid)
+            true_groups.append(true_group)
+
+    return np.asarray(synthetic_maps), np.asarray(true_groups)
+
+
 def analyze_maps(maps, label):
     """Run all 5 SpRAy math steps on one set of 7x7 heatmaps."""
     normalized_maps = normalize_maps(maps, label)
