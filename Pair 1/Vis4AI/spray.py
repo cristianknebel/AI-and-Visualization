@@ -18,15 +18,21 @@ from sklearn.neighbors import NearestNeighbors, kneighbors_graph
 DEBUG = False  # Set to True to show debug messages.
 SHOW_SAMPLE = False
 USE_FAKE_DATA = True
+LANGUAGE = "EN"  # "EN" or "DE"
+LABEL_INDEX = 0  # 0 = Austria/Österreich, 1 = Australia/Australien
+LABEL_SETS = {
+    "EN": ("Austria", "Australia"),
+    "DE": ("Österreich", "Australien"),
+}
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(message)s")
 log = logging.getLogger("spray")
 log.setLevel(logging.DEBUG if DEBUG else logging.INFO)  # Only changes this logger.
 
 base_dir = Path(__file__).parent if "__file__" in globals() else Path.cwd()
-sample_heatmaps = np.load(
-    base_dir / "gradcam_output/Austria_Australia/gradcam_Australia_test_000.npy"
-)
+labels = LABEL_SETS[LANGUAGE]
+heatmap_dir = base_dir / "gradcam_output" / "_".join(labels)
+sample_heatmaps = np.load(heatmap_dir / "gradcam_Australia_test_000.npy")
 sample_shape = sample_heatmaps.shape
 min_value = sample_heatmaps.min()
 max_value = sample_heatmaps.max()
@@ -44,8 +50,8 @@ if SHOW_SAMPLE:
     fig, axes = plt.subplots(1, 2)
     axes[0].imshow(austria_map, cmap="jet")
     image = axes[1].imshow(australia_map, cmap="jet")
-    axes[0].set_title("Austria")
-    axes[1].set_title("Australia")
+    axes[0].set_title(labels[0])
+    axes[1].set_title(labels[1])
     fig.colorbar(image, ax=axes)
     plt.show()
 
@@ -63,7 +69,7 @@ if (
 ):
     log.warning("meta: expected 500 photos, 250 per country, 300 train / 200 test")
 
-heatmap_dir = base_dir / "gradcam_output/Austria_Australia"
+
 heatmap_names = [photo["file"].replace(".jpg", ".npy") for photo in metadata]
 heatmaps = np.stack(
     [np.load(heatmap_dir / f"gradcam_{name}") for name in heatmap_names]
@@ -136,7 +142,7 @@ if USE_FAKE_DATA:
 else:
     if heatmaps.shape[1:] != (2, *heatmap_shape):
         raise ValueError(f"expected real maps shaped (photos, 2, {heatmap_shape}), got {heatmaps.shape}")
-    maps_to_cluster = heatmaps.reshape(-1, *heatmap_shape)
+    maps_to_cluster = heatmaps[:, LABEL_INDEX]
     nonempty_maps = maps_to_cluster.sum(axis=(1, 2)) > 0
     empty_map_count = int((~nonempty_maps).sum())
     if empty_map_count:
@@ -257,6 +263,7 @@ for cluster_id in range(cluster_count):
     cluster_averages[cluster_id] = cluster_average
 
 # Spectrum
+run_name = "Fake data" if USE_FAKE_DATA else f"{LANGUAGE} – {labels[LABEL_INDEX]}"
 fig_spectrum, spectrum_ax = plt.subplots(figsize=(8, 4))
 # The paper counts eigenvalues from 1, so use 1-based x positions here.
 spectrum_indices = np.arange(1, len(spectrum_values) + 1)
@@ -312,7 +319,7 @@ spectrum_ax.text(
     va="center",
     color="tab:red",
 )
-spectrum_ax.set_title("Normalized Laplacian spectrum")
+spectrum_ax.set_title(f"{run_name}: Normalized Laplacian spectrum")
 # Label each eigenvalue position so the gap is easy to read.
 spectrum_ax.set_xlabel("Eigenvalue index (1-based)")
 spectrum_ax.set_ylabel("Eigenvalue")
@@ -339,6 +346,7 @@ for axis, (cluster_id, cluster_average) in zip(map_axes[0], cluster_averages.ite
 
 colorbar = fig_maps.colorbar(image, ax=list(map_axes[0]))
 colorbar.set_label("Share of the map's total heat")
+fig_maps.suptitle(f"{run_name}: Cluster-average heatmaps")
 log.info(
     f"Cluster maps figure: {cluster_count} clusters, shared color scale 0..{shared_max:.3f}"
 )
@@ -388,11 +396,11 @@ fig_tsne, tsne_ax = plt.subplots(figsize=(7, 6))
 points = tsne_ax.scatter(
     embedding[:, 0], embedding[:, 1], c=cluster_labels, cmap="tab10"
 )
-tsne_ax.set_title("t-SNE map")
+tsne_ax.set_title(f"{run_name}: t-SNE map")
 tsne_ax.set_xlabel("t-SNE 1 (no units)")
 tsne_ax.set_ylabel("t-SNE 2 (no units)")
-handles, labels = points.legend_elements()
-tsne_ax.legend(handles, labels, title="Cluster")
+handles, legend_labels = points.legend_elements()
+tsne_ax.legend(handles, legend_labels, title="Cluster")
 log.info(f"t-SNE figure: {embedding.shape}")
 
 plt.show()
