@@ -10,18 +10,21 @@ import numpy as np
 
 from spray_math import (
     HEATMAP_SHAPE,
+    analyze_maps,
     build_knn_network,
     cluster_maps,
     compute_laplacian_spectrum,
     embed_tsne,
+    make_synthetic_maps,
     normalize_maps,
 )
-from spray_plots import plot_cluster_maps, plot_spectrum, plot_tsne_map
+from spray_plots import plot_cluster_maps, plot_comparison, plot_spectrum, plot_tsne_map
 
 # =============================================================================
 # Settings & logging
 # =============================================================================
 SAVE_FIGURES = True
+MAKE_EXPECTED_VS_ACTUAL = True
 LANGUAGE = "EN"  # "EN" or "DE"
 LABEL_INDEX = 0  # 0 = Austria/Österreich, 1 = Australia/Australien
 LABEL_SETS = {
@@ -40,6 +43,7 @@ log.setLevel(logging.INFO)
 if __name__ == "__main__":
     # --- 1. Paths & run label ---
     base_dir = Path(__file__).parent
+    figures_dir = base_dir / "figures"
     labels = LABEL_SETS[LANGUAGE]
     heatmap_dir = base_dir / "gradcam_output" / "_".join(labels)
     run_name = f"{LANGUAGE} – {labels[LABEL_INDEX]}"
@@ -74,11 +78,27 @@ if __name__ == "__main__":
     fig_tsne = plot_tsne_map(run_name, embedding, cluster_labels)
 
     if SAVE_FIGURES:
-        figures_dir = base_dir / "figures"
         figures_dir.mkdir(exist_ok=True)
         fig_spectrum.savefig(figures_dir / f"{file_prefix}_spectrum.png", dpi=150, bbox_inches="tight")
         fig_maps.savefig(figures_dir / f"{file_prefix}_cluster_maps.png", dpi=150, bbox_inches="tight")
         fig_tsne.savefig(figures_dir / f"{file_prefix}_tsne.png", dpi=150, bbox_inches="tight")
         log.info(f"saved figures to {figures_dir} with prefix {file_prefix}")
+
+    # --- 5. Expected vs. actual comparison ---
+    if MAKE_EXPECTED_VS_ACTUAL:
+        en_dir = base_dir / "gradcam_output" / "_".join(LABEL_SETS["EN"])
+        de_dir = base_dir / "gradcam_output" / "_".join(LABEL_SETS["DE"])
+        en_maps = np.stack([np.load(en_dir / f"gradcam_{Path(p['file']).stem}.npy") for p in metadata])
+        de_maps = np.stack([np.load(de_dir / f"gradcam_{Path(p['file']).stem}.npy") for p in metadata])
+        synthetic_maps, _ = make_synthetic_maps()
+        fig_comparison = plot_comparison([
+            analyze_maps(synthetic_maps, "Expected (Synthetic)"),
+            analyze_maps(en_maps[:, 0], "EN – Austria"),
+            analyze_maps(de_maps[:, 0], "DE – Österreich"),
+        ])
+        if SAVE_FIGURES:
+            out_path = figures_dir / "spray_expected_vs_actual.png"
+            fig_comparison.savefig(out_path, dpi=150, bbox_inches="tight")
+            log.info(f"saved comparison figure to {out_path}")
 
     plt.show()

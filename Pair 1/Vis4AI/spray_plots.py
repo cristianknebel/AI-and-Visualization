@@ -120,3 +120,24 @@ def plot_tsne_map(label, embedding, cluster_labels, ax=None):
     handles, legend_labels = points.legend_elements()
     ax.legend(handles, legend_labels, title="Cluster")
     return fig
+
+
+def plot_spectrum_and_tsne(result, ax_spectrum=None, ax_tsne=None):
+    """Plot one run's spectrum and t-SNE map as a vertical pair."""
+    if ax_spectrum is None or ax_tsne is None:
+        fig, (ax_spectrum, ax_tsne) = plt.subplots(2, 1, figsize=(6, 7.6), layout="constrained")
+    else:
+        fig = ax_spectrum.figure
+    plot_spectrum(result["label"], result["spectrum_values"], result["cluster_count"], ax=ax_spectrum)
+    plot_tsne_map(result["label"], result["embedding"], result["cluster_labels"], ax=ax_tsne)
+    return fig
+
+
+def plot_comparison(results, title="SpRAy: Expected (Synthetic) vs. Actual (CLIP Grad-CAMs)"):
+    """Plot multiple runs' spectrum + t-SNE pairs side by side."""
+    n = len(results)
+    fig, axes = plt.subplots(2, n, squeeze=False, figsize=(5.8 * n, 7.6), layout="constrained")
+    for col, result in enumerate(results):
+        plot_spectrum_and_tsne(result, axes[0, col], axes[1, col])
+    fig.suptitle(title, fontsize=13, fontweight="bold")
+    return fig
