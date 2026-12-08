@@ -148,3 +148,58 @@ def plot_token_splits(pairs, tokens_by_word, colors):
     ax.axis("off")
     fig.suptitle("How CLIP's tokenizer splits each country name")
     return fig
+
+
+def plot_prompt_space(pair_distances, pairs, word_to_xy, explained, colors):
+    """Left: exact 512-D cosine distance. Right: 2D PCA map of all unique country prompts."""
+    fig, (ax_bars, ax_map) = plt.subplots(1, 2, figsize=(12.2, 4.4))
+
+    # Left: exact 512-D cosine distance (1 - cos; 0 = identical) across all pairs
+    labels, distances, bar_colors = zip(*pair_distances)
+    bars = ax_bars.barh(labels, distances, color=bar_colors, alpha=0.9, height=0.55)
+    ax_bars.bar_label(bars, fmt="%.3f", padding=5, fontsize=9.5)
+    ax_bars.invert_yaxis()
+    ax_bars.set(
+        xlim=(0, max(max(distances), 0.01) * 1.25),
+        xlabel="Cosine distance in 512-D space (0 = identical)",
+        title="EN → DE prompt distance",
+    )
+    ax_bars.grid(axis="x")
+
+    # Right: 2D PCA map of the unique prompts (EN -> DE arrows)
+    offsets = {
+        "Austria": (0, -16, "center"),
+        "Österreich": (10, 0, "left"),
+        "Australia": (10, 4, "left"),
+        "Australien": (0, -16, "center"),
+        "Germany": (-10, 6, "right"),
+        "Deutschland": (0, 16, "center"),
+    }
+    for en_word, de_word in pairs:
+        en_xy = word_to_xy[en_word]
+        de_xy = word_to_xy[de_word]
+        color = colors[en_word]
+        if en_word == de_word:
+            # Inner dot + outer ring mark an identical EN/DE prompt on the exact same spot
+            ax_map.scatter(*en_xy, s=90, color=color, zorder=3)
+            ax_map.scatter(*en_xy, s=220, facecolors="none", edgecolors=color, linewidths=1.5, zorder=2)
+            ax_map.annotate(f"{en_word} = {de_word}", xy=en_xy, xytext=(0, 14), textcoords="offset points", ha="center", fontsize=9, color=color)
+            continue
+        for word, xy in ((en_word, en_xy), (de_word, de_xy)):
+            ax_map.scatter(*xy, s=75, color=color, zorder=3)
+            dx, dy, align = offsets.get(word, (0, 10, "center"))
+            ax_map.annotate(word, xy=xy, xytext=(dx, dy), textcoords="offset points", ha=align, va="center", fontsize=9, color=color)
+        ax_map.annotate("", xy=de_xy, xytext=en_xy, arrowprops={"arrowstyle": "->", "color": color, "lw": 1.4, "shrinkA": 5, "shrinkB": 5})
+
+    ax_map.set_aspect("equal")
+    ax_map.margins(x=0.42, y=0.25)
+    ax_map.set(
+        xlabel="2D PCA 1 (no units)",
+        ylabel="2D PCA 2 (no units)",
+        title=f"All {len(pairs)} country pairs in 2D ({explained.sum():.0%} of pair variance)",
+    )
+    ax_map.tick_params(labelbottom=False, labelleft=False, length=0)
+    ax_map.grid()
+
+    fig.suptitle("CLIP prompt embeddings: EN → DE shift")
+    return fig

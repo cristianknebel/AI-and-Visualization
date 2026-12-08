@@ -20,7 +20,13 @@ from spray_math import (
     normalize_maps,
     project_embeddings_pca,
 )
-from spray_plots import plot_comparison, plot_flip_avg_maps, plot_flip_example, plot_token_splits
+from spray_plots import (
+    plot_comparison,
+    plot_flip_avg_maps,
+    plot_flip_example,
+    plot_prompt_space,
+    plot_token_splits,
+)
 
 # =============================================================================
 # Settings & logging
@@ -173,11 +179,20 @@ if __name__ == "__main__":
             vectors = output if isinstance(output, torch.Tensor) else output.pooler_output
         embeddings = normalize(vectors.numpy())  # unit length, matching CLIP's cosine scoring
 
-        _, explained, similarities = project_embeddings_pca(embeddings)
+        coords, explained, similarities = project_embeddings_pca(embeddings)
         log.info(f"CLIP prompt 2D PCA explained variance: {explained.sum():.0%}")
+        word_to_xy = dict(zip(unique_words, coords))
+        pair_distances = []
         for en_word, de_word in pairs:
             similarity = float(similarities[word_index[en_word], word_index[de_word]])
             distance = max(0.0, 1.0 - similarity)
+            label = f"{en_word} → {de_word}\n({len(tokens_by_word[en_word])} → {len(tokens_by_word[de_word])} tok)"
+            pair_distances.append((label, distance, PROMPT_COLORS[en_word]))
             log.info(f"CLIP prompt {en_word:9s} -> {de_word:11s}: similarity={similarity:.3f} (cosine dist={distance:.4f})")
+
+        save_figure(
+            plot_prompt_space(pair_distances, pairs, word_to_xy, explained, PROMPT_COLORS),
+            figures_dir / "prompt_embedding_space.png",
+        )
 
     plt.show()
