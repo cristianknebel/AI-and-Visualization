@@ -1,8 +1,7 @@
-"""Check spray.py's analysis on synthetic heatmaps with a known answer.
+"""Check spray_math.py on synthetic heatmaps with known groups.
 
-Three groups of maps, each hot in its own 3 x 3 spot. The analysis has to find
-exactly these groups on its own. Run with pytest (right-click this file in PyCharm,
-or `python -m pytest` from this folder).
+Three groups of maps, each hot in its own 3x3 spot; the analysis must find
+those exact groups. Run with pytest (right-click in PyCharm or `python -m pytest`).
 """
 
 from collections import Counter
@@ -18,89 +17,74 @@ from spray_math import (
     normalize_maps,
 )
 
-# Synthetic maps
-SYNTHETIC_SPOTS = ((0, 0), (2, 2), (4, 4))  # Top-left corner of each spot.
+SPOTS = ((0, 0), (2, 2), (4, 4))  # Top-left corner of each 3x3 hot spot.
+NUM_GROUPS = len(SPOTS)
 MAPS_PER_GROUP = 30
-SYNTHETIC_NOISE_MAX = 0.1
-SPOT_SIZE = 3
-SYNTHETIC_NEIGHBOR_SHARE = 0.95  # Minimum same-cluster neighbor share for synthetic maps.
+MIN_NEIGHBOR_SHARE = 0.95
 
-# The synthetic groups share no links, so scikit-learn warns about a disconnected graph.
+# Disconnected synthetic groups trigger an expected scikit-learn warning.
 pytestmark = pytest.mark.filterwarnings("ignore:Graph is not fully connected")
 
 
 @pytest.fixture(scope="module")
 def synthetic():
-    """Run the analysis once on the synthetic maps, shared by all tests below."""
-    synthetic_maps, true_groups = make_synthetic_maps(
-        spots=SYNTHETIC_SPOTS,
-        maps_per_group=MAPS_PER_GROUP,
-        noise_max=SYNTHETIC_NOISE_MAX,
-        spot_size=SPOT_SIZE,
+    """Generate synthetic maps and analyze them once for all tests."""
+    maps, true_groups = make_synthetic_maps(
+        spots=SPOTS, maps_per_group=MAPS_PER_GROUP, noise_max=0.1, spot_size=3
     )
-    result = analyze_maps(synthetic_maps, "Synthetic")
-    return synthetic_maps, true_groups, result
+    return maps, true_groups, analyze_maps(maps, "Synthetic")
 
 
-def test_synthetic_maps_match_the_settings(synthetic):
-    synthetic_maps, true_groups, _ = synthetic
-    # Generated maps should match the configured count and grid size.
-    assert synthetic_maps.shape == (len(SYNTHETIC_SPOTS) * MAPS_PER_GROUP, *HEATMAP_SHAPE)
-    # Each synthetic group should have the configured number of maps.
-    assert Counter(true_groups.tolist()) == {
-        true_group: MAPS_PER_GROUP for true_group in range(len(SYNTHETIC_SPOTS))
-    }
+def test_synthetic_maps_match_settings(synthetic):
+    maps, true_groups, _ = synthetic
+    assert maps.shape == (NUM_GROUPS * MAPS_PER_GROUP, *HEATMAP_SHAPE)
+    assert Counter(true_groups) == dict.fromkeys(range(NUM_GROUPS), MAPS_PER_GROUP)
 
 
 def test_one_near_zero_eigenvalue_per_group(synthetic):
     _, _, result = synthetic
-    # Disconnected synthetic groups should give one near-zero eigenvalue each.
-    assert result["near_zero_count"] == len(SYNTHETIC_SPOTS)
+    assert result["near_zero_count"] == NUM_GROUPS
 
 
-def test_largest_gap_gives_the_group_count(synthetic):
+def test_largest_gap_gives_group_count(synthetic):
     _, _, result = synthetic
-    # The largest eigengap should come right after the last near-zero eigenvalue.
-    assert result["cluster_count"] == len(SYNTHETIC_SPOTS)
+    # Largest eigengap sits right after the near-zero eigenvalues.
+    assert result["cluster_count"] == NUM_GROUPS
 
 
 def test_each_true_group_is_one_cluster(synthetic):
     _, true_groups, result = synthetic
-    true_cluster_counts = Counter(
-        (int(true_group), int(cluster_id))
-        for true_group, cluster_id in zip(true_groups, result["cluster_labels"])
-    )
-    # Each true group should map to exactly one cluster, with all of its maps.
-    assert len(true_cluster_counts) == len(SYNTHETIC_SPOTS)
-    assert all(size == MAPS_PER_GROUP for size in true_cluster_counts.values())
+    pair_counts = Counter(zip(true_groups, result["cluster_labels"]))
+    # Each (true_group, cluster) pair should hold one full group.
+    assert list(pair_counts.values()) == [MAPS_PER_GROUP] * NUM_GROUPS
 
 
-def test_tsne_neighbours_share_their_cluster(synthetic):
+def test_tsne_neighbors_share_cluster(synthetic):
     _, _, result = synthetic
-    # Synthetic-map neighbors in the t-SNE map should share their cluster.
-    assert result["same_cluster_share"] >= SYNTHETIC_NEIGHBOR_SHARE
+    assert result["same_cluster_share"] >= MIN_NEIGHBOR_SHARE
 
 
 def test_compare_heatmaps_identical_and_shifted(synthetic):
-    synthetic_maps, _, _ = synthetic
-    correlations, same_peak = compare_heatmaps(synthetic_maps, synthetic_maps)
-    # Comparing any map with itself should give correlation 1.0 and the exact same hottest cell.
+    maps, _, _ = synthetic
+
+    # Identical maps: correlation 1.0 and matching hottest cell.
+    correlations, same_peak = compare_heatmaps(maps, maps)
     assert np.allclose(correlations, 1.0)
     assert same_peak.all()
 
-    # Comparing group 0 (top-left spot) against group 2 (bottom-right spot) should drop correlation and peak match.
-    shifted_corr, shifted_peak = compare_heatmaps(synthetic_maps[:MAPS_PER_GROUP], synthetic_maps[-MAPS_PER_GROUP:])
-    assert (shifted_corr < 0.5).all()
+    # Shifted spots (group 0 vs. group 2): low correlation and different peaks.
+    shifted_correlations, shifted_peak = compare_heatmaps(maps[:MAPS_PER_GROUP], maps[-MAPS_PER_GROUP:])
+    assert (shifted_correlations < 0.5).all()
     assert not shifted_peak.any()
 
-    # Constant/all-zero maps have undefined correlation and should raise a clear ValueError.
+    # All-zero maps have undefined correlation and must raise ValueError.
     with pytest.raises(ValueError):
-        compare_heatmaps(np.zeros((1, *HEATMAP_SHAPE)), synthetic_maps[:1])
+        compare_heatmaps(np.zeros((1, *HEATMAP_SHAPE)), maps[:1])
 
 
 def test_normalize_maps_drops_all_zero_maps(synthetic):
-    synthetic_maps, _, _ = synthetic
-    with_empty = np.concatenate([synthetic_maps[:2], np.zeros((1, *HEATMAP_SHAPE))])
+    maps, _, _ = synthetic
+    with_empty = np.concatenate([maps[:2], np.zeros((1, *HEATMAP_SHAPE))])
     cleaned = normalize_maps(with_empty, "ZeroCheck")
     assert len(cleaned) == 2
     assert np.allclose(cleaned.sum(axis=(1, 2)), 1.0)
