@@ -13,29 +13,22 @@ plt.rcParams.update({
 })
 
 
-def _ensure_ax(ax, figsize):
-    """Return (fig, ax), creating a figure when ax is None."""
-    return (ax.figure, ax) if ax is not None else plt.subplots(figsize=figsize)
-
-
-def _show_image(ax, data, title=None, frame=True, **imshow_kwargs):
+def _show_image(ax, data, title=None, title_size=None, frame=True, **imshow_kwargs):
     """Render a 2D heatmap or PNG with clean axes (no ticks)."""
     image = ax.imshow(data, **imshow_kwargs)
     if title:
-        ax.set_title(title)
+        ax.set_title(title, **({"fontsize": title_size} if title_size else {}))
     ax.set(xticks=[], yticks=[], frame_on=frame)
     return image
 
 
-def plot_spectrum(label, spectrum_values, cluster_count, ax=None):
+def _plot_spectrum(ax, label, spectrum_values, cluster_count):
     """Plot the normalized Laplacian spectrum and highlight the largest eigengap."""
     spectrum_indices = np.arange(1, len(spectrum_values) + 1)
     assert np.all(np.isfinite(spectrum_values))
     assert 1 <= cluster_count < len(spectrum_values)
 
-    fig, ax = _ensure_ax(ax, figsize=(8, 4))
     ax.plot(spectrum_indices, spectrum_values, "o-")
-
     before_gap_y, after_gap_y = spectrum_values[cluster_count - 1], spectrum_values[cluster_count]
     ax.plot([cluster_count, cluster_count + 1], [before_gap_y, after_gap_y], "o", color="tab:red", zorder=3)
 
@@ -47,10 +40,7 @@ def plot_spectrum(label, spectrum_values, cluster_count, ax=None):
 
     if cluster_count > 1:
         ax.annotate("", xy=(cluster_count, arrow_y), xytext=(1, arrow_y), arrowprops={"arrowstyle": "<->", "color": "tab:blue"})
-    ax.text(
-        0.02, 0.97, annotation, transform=ax.transAxes, va="top",
-        color="tab:blue", bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
-    )
+    ax.text(0.02, 0.97, annotation, transform=ax.transAxes, va="top", color="tab:blue", bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8})
 
     ax.axvline(cluster_count + 0.5, color="gray", linestyle="--")
     ax.annotate("", xy=(cluster_count + 1, after_gap_y), xytext=(cluster_count, before_gap_y), arrowprops={"arrowstyle": "<->", "color": "tab:red"})
@@ -64,34 +54,34 @@ def plot_spectrum(label, spectrum_values, cluster_count, ax=None):
         ylim=(-offset / 2, max(float(spectrum_values.max()) + offset / 2, arrow_y + 2 * offset)),
     )
     ax.grid()
-    return fig
 
 
-def plot_tsne_map(label, embedding, cluster_labels, ax=None):
+def _plot_tsne_map(ax, label, embedding, cluster_labels):
     """Plot the 2D t-SNE embedding colored by spectral cluster."""
-    fig, ax = _ensure_ax(ax, figsize=(7, 6))
     # Pin tab10's 0–9 slots so clusters 0, 1, 2 keep colors 0, 1, 2
     points = ax.scatter(embedding[:, 0], embedding[:, 1], c=cluster_labels, cmap="tab10", vmin=0, vmax=9)
     ax.set(title=f"{label}: t-SNE map", xlabel="t-SNE 1 (no units)", ylabel="t-SNE 2 (no units)")
     ax.legend(*points.legend_elements(), title="Cluster")
-    return fig
 
 
 def plot_comparison(results, map_strips, title="SpRAy: Expected (Synthetic) vs. Actual (CLIP Grad-CAMs)"):
     """Plot runs side by side: spectrum (top), 1x4 heatmap strip (middle), t-SNE (bottom)."""
     n = len(results)
-    fig = plt.figure(figsize=(5.8 * n, 10.2))
-    subfigs = fig.subfigures(1, n, wspace=0.06)
-    for subfig, result, strip in zip(np.atleast_1d(subfigs), results, map_strips):
-        grid = subfig.add_gridspec(3, 1, height_ratios=[1.1, 0.58, 1.1])
-        plot_spectrum(result["label"], result["spectrum_values"], result["cluster_count"], ax=subfig.add_subplot(grid[0]))
-        inner = grid[1].subgridspec(1, len(strip), wspace=0.04)
-        strip_max = max(float(grid_map.max()) for _, grid_map in strip)
+    shared_max = max(float(grid_map.max()) for strip in map_strips for _, grid_map in strip)
+    fig = plt.figure(figsize=(5.8 * n, 10.2), layout=ConstrainedLayoutEngine(wspace=0.04))
+    grid = fig.add_gridspec(3, n, height_ratios=[1.1, 0.58, 1.1])
+    all_tile_axes, tile_image = [], None
+    for col, (result, strip) in enumerate(zip(results, map_strips)):
+        _plot_spectrum(fig.add_subplot(grid[0, col]), result["label"], result["spectrum_values"], result["cluster_count"])
+        inner = grid[1, col].subgridspec(1, len(strip), wspace=0.02)
         for idx, (tile_title, grid_map) in enumerate(strip):
-            ax_tile = subfig.add_subplot(inner[0, idx])
-            _show_image(ax_tile, grid_map, cmap="jet", vmin=0, vmax=strip_max)
-            ax_tile.set_title(tile_title, fontsize=8.5)
-        plot_tsne_map(result["label"], result["embedding"], result["cluster_labels"], ax=subfig.add_subplot(grid[2]))
+            ax_tile = fig.add_subplot(inner[0, idx])
+            tile_image = _show_image(ax_tile, grid_map, tile_title, title_size=8.5, cmap="jet", vmin=0, vmax=shared_max)
+            all_tile_axes.append(ax_tile)
+        _plot_tsne_map(fig.add_subplot(grid[2, col]), result["label"], result["embedding"], result["cluster_labels"])
+    cbar = fig.colorbar(tile_image, ax=all_tile_axes, location="left", fraction=0.010, pad=0.014, label="Heat share")
+    cbar.ax.yaxis.set_major_locator(plt.MaxNLocator(4))
+    cbar.ax.tick_params(labelsize=8)
     fig.suptitle(title)
     return fig
 
