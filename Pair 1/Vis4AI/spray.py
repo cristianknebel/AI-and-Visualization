@@ -1,4 +1,4 @@
-"""Run SpRAy across all EN/DE Grad-CAM sets and compare EN vs. DE flips."""
+"""Run SpRAy across all EN/DE Grad-CAM sets, flip checks, and CLIP prompt analysis."""
 
 import json
 import logging
@@ -7,6 +7,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from transformers import CLIPTokenizer
 
 from spray_math import (
     HEATMAP_SHAPE,
@@ -24,7 +25,9 @@ from spray_plots import plot_comparison, plot_flip_avg_maps, plot_flip_example
 SAVE_FIGURES = True
 MAKE_EXPECTED_VS_ACTUAL = True
 MAKE_EN_VS_DE = True
+MAKE_TOKENIZER_CHECK = True
 LABEL_SETS = {"EN": ("Austria", "Australia"), "DE": ("Österreich", "Australien")}
+CLIP_MODEL_NAME = "openai/clip-vit-base-patch32"
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(message)s")
 log = logging.getLogger("spray")
@@ -136,5 +139,13 @@ if __name__ == "__main__":
             )
             save_figure(fig_example, figures_dir / f"en_vs_de_{en_name.lower()}_flip_example.png")
             save_figure(fig_avg, figures_dir / f"en_vs_de_{en_name.lower()}_flips_avg.png")
+
+    # --- 4. CLIP tokenizer check ---
+    if MAKE_TOKENIZER_CHECK:
+        pairs = list(zip(LABEL_SETS["EN"], LABEL_SETS["DE"])) + [("Germany", "Deutschland"), ("Japan", "Japan")]
+        tokenizer = CLIPTokenizer.from_pretrained(CLIP_MODEL_NAME)
+        tokens_by_word = {word: tokenizer.tokenize(word) for pair in pairs for word in pair}
+        for word, tokens in tokens_by_word.items():
+            log.info(f"CLIP tokens {word:11s}: {tokens} ({len(tokens)} tok)")
 
     plt.show()
