@@ -49,7 +49,7 @@ def load_heatmaps(directory, metadata):
 def save_figure(fig, path):
     """Save a Matplotlib figure when SAVE_FIGURES is enabled."""
     if SAVE_FIGURES:
-        path.parent.mkdir(exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(path, dpi=150, bbox_inches="tight")
 
 
@@ -107,6 +107,8 @@ if __name__ == "__main__":
 
             # Predicted class index (0 = Austria/Österreich, 1 = Australia/Australien) per photo
             flips = en_probabilities.argmax(axis=1) != de_probabilities.argmax(axis=1)
+            # Verify all flips go in one direction (Austria -> Australia) before labeling them ↓ / ↑
+            assert (en_probabilities[flips, 0] > de_probabilities[flips, 0]).all()
             is_austria = np.array([p["country"] == "Austria" for p in metadata])
             austria_flips = flips & is_austria
             australia_flips = flips & (~is_austria)
@@ -117,11 +119,14 @@ if __name__ == "__main__":
             log.info(f"EN->DE flips: {flips.sum()} total ({austria_flips.sum()} Austrian ↓, {australia_flips.sum()} Australian ↑)")
 
             for slug, mask, channel, en_name, de_name, direction, swing in flip_groups:
+                if not mask.any():
+                    continue
                 correlations, same_peak = compare_heatmaps(en_maps[:, channel], de_maps[:, channel])
                 log.info(f"{en_name} flips {direction} (n={mask.sum()}): median corr={np.median(correlations[mask]):.3f}, same peak={same_peak[mask].mean():.1%}")
 
                 # Pick the single photo with the biggest EN -> DE probability swing
-                example_index = int(np.flatnonzero(mask)[np.argmax(swing[mask])])
+                flip_indices = np.flatnonzero(mask)
+                example_index = int(flip_indices[np.argmax(swing[flip_indices])])
                 stem = Path(metadata[example_index]["file"]).stem
                 fig_example = plot_flip_example(
                     en_dir / f"gradcam_{stem}.png",

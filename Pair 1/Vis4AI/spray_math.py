@@ -154,6 +154,8 @@ def compare_heatmaps(maps_a, maps_b):
 
     flat_a = maps_a.reshape(len(maps_a), -1)
     flat_b = maps_b.reshape(len(maps_b), -1)
+    if np.any(flat_a.std(axis=1) == 0) or np.any(flat_b.std(axis=1) == 0):
+        raise ValueError("Cannot compute correlation for constant or all-zero heatmaps")
 
     # Per-photo correlation between the two 49-cell maps (1.0 = identical pattern)
     correlations = np.array([np.corrcoef(a, b)[0, 1] for a, b in zip(flat_a, flat_b)])

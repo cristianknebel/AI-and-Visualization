@@ -93,6 +93,10 @@ def test_compare_heatmaps_identical_and_shifted(synthetic):
     assert (shifted_corr < 0.5).all()
     assert not shifted_peak.any()
 
+    # Constant/all-zero maps have undefined correlation and should raise a clear ValueError.
+    with pytest.raises(ValueError):
+        compare_heatmaps(np.zeros((1, *HEATMAP_SHAPE)), synthetic_maps[:1])
+
 
 def test_normalize_maps_drops_all_zero_maps(synthetic):
     synthetic_maps, _, _ = synthetic
