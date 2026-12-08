@@ -18,9 +18,9 @@ log = logging.getLogger("spray")
 
 def normalize_maps(maps, label):
     """Drop all-zero maps and scale each 7x7 map so its values sum to 1."""
-    maps = np.asarray(maps)
+    maps = np.asarray(maps, dtype=float)
     if maps.shape[1:] != HEATMAP_SHAPE:
-        raise ValueError(f"{label}: expected maps shaped (n, {HEATMAP_SHAPE}), got {maps.shape}")
+        raise ValueError(f"{label}: expected maps shaped (n, {HEATMAP_SHAPE[0]}, {HEATMAP_SHAPE[1]}), got {maps.shape}")
     if not np.all(np.isfinite(maps) & (maps >= 0)):
         raise ValueError(f"{label}: maps must contain only finite, non-negative values")
     nonempty = maps.sum(axis=(1, 2)) > 0
@@ -93,11 +93,11 @@ def embed_tsne(network, cluster_labels, label, eps=1e-8):
     ).fit_transform(distances)
     assert np.all(np.isfinite(embedding))
 
-    # Share of each point's 5 nearest 2D neighbors in the same cluster ([:, 1:] skips self)
-    nn = NearestNeighbors(n_neighbors=6).fit(embedding)
-    neighbors = nn.kneighbors(return_distance=False)[:, 1:]
+    # Share of each point's 5 nearest 2D neighbors in the same cluster (kneighbors with X=None skips self)
+    nn = NearestNeighbors(n_neighbors=5).fit(embedding)
+    neighbors = nn.kneighbors(return_distance=False)
     same_cluster_share = (cluster_labels[neighbors] == cluster_labels[:, None]).mean()
-    log.info(f"{label}: t-SNE same-cluster neighbours: {same_cluster_share:.3f}")
+    log.info(f"{label}: t-SNE same-cluster neighbors: {same_cluster_share:.3f}")
     return embedding, same_cluster_share
 
 
@@ -137,11 +137,15 @@ def analyze_maps(maps, label):
 
 def compare_heatmaps(maps_a, maps_b):
     """Compare paired 7x7 heatmaps by per-photo correlation and hottest-cell match."""
-    maps_a, maps_b = np.asarray(maps_a), np.asarray(maps_b)
-    assert maps_a.shape == maps_b.shape and maps_a.shape[1:] == HEATMAP_SHAPE
+    maps_a, maps_b = np.asarray(maps_a, dtype=float), np.asarray(maps_b, dtype=float)
+    if maps_a.shape != maps_b.shape or maps_a.shape[1:] != HEATMAP_SHAPE:
+        raise ValueError(f"Expected matching (n, {HEATMAP_SHAPE[0]}, {HEATMAP_SHAPE[1]}) arrays, got {maps_a.shape} and {maps_b.shape}")
+    if not (np.all(np.isfinite(maps_a)) and np.all(np.isfinite(maps_b))):
+        raise ValueError("Heatmaps must contain only finite values")
 
     flat_a, flat_b = maps_a.reshape(len(maps_a), -1), maps_b.reshape(len(maps_b), -1)
-    if np.any(flat_a.std(axis=1) == 0) or np.any(flat_b.std(axis=1) == 0):
+    # ptp (max - min) catches constant float arrays like 0.3 where std() can be ~1e-17
+    if np.any(np.ptp(flat_a, axis=1) == 0) or np.any(np.ptp(flat_b, axis=1) == 0):
         raise ValueError("Cannot compute correlation for constant or all-zero heatmaps")
 
     # Per-photo correlation between the two 49-cell maps (1.0 = identical pattern)
@@ -155,7 +159,7 @@ def compare_heatmaps(maps_a, maps_b):
 
 def project_embeddings_pca(embeddings):
     """Project embeddings to 2D with PCA and compute pairwise cosine similarities."""
-    # Compress high-dimensional vectors to 2D for plotting while keeping full-space similarities
-    pca = PCA(n_components=2)
+    # Full SVD stays exact and deterministic even when embedding dim > 500 (e.g. 512-D CLIP)
+    pca = PCA(n_components=2, svd_solver="full")
     coords = pca.fit_transform(embeddings)
     return coords, pca.explained_variance_ratio_, cosine_similarity(embeddings)
