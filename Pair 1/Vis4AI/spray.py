@@ -17,7 +17,7 @@ from spray_math import (
     make_synthetic_maps,
     normalize_maps,
 )
-from spray_plots import plot_comparison, plot_flip_avg_maps, plot_flip_example
+from spray_plots import plot_comparison, plot_flip_avg_maps, plot_flip_example, plot_token_splits
 
 # =============================================================================
 # Settings & logging
@@ -28,6 +28,15 @@ MAKE_EN_VS_DE = True
 MAKE_TOKENIZER_CHECK = True
 LABEL_SETS = {"EN": ("Austria", "Australia"), "DE": ("Österreich", "Australien")}
 CLIP_MODEL_NAME = "openai/clip-vit-base-patch32"
+PROMPT_COLORS = {
+    "Austria": "#c8102e",
+    "Österreich": "#c8102e",
+    "Australia": "#1f4e9e",
+    "Australien": "#1f4e9e",
+    "Germany": "#555555",
+    "Deutschland": "#555555",
+    "Japan": "#2e7d32",
+}
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(message)s")
 log = logging.getLogger("spray")
@@ -147,5 +156,6 @@ if __name__ == "__main__":
         tokens_by_word = {word: tokenizer.tokenize(word) for pair in pairs for word in pair}
         for word, tokens in tokens_by_word.items():
             log.info(f"CLIP tokens {word:11s}: {tokens} ({len(tokens)} tok)")
+        save_figure(plot_token_splits(pairs, tokens_by_word, PROMPT_COLORS), figures_dir / "clip_tokens.png")
 
     plt.show()

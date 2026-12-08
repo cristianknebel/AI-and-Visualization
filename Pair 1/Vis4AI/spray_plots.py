@@ -1,6 +1,7 @@
 """Matplotlib figure builders for SpRAy on Grad-CAM heatmaps."""
 
 import matplotlib.pyplot as plt
+from matplotlib.colors import to_rgba
 from matplotlib.layout_engine import ConstrainedLayoutEngine
 import numpy as np
 
@@ -112,4 +113,38 @@ def plot_flip_avg_maps(en_average, de_average, en_label, de_label, title):
     fig.colorbar(en_image, ax=list(axes[:2]), label="Share of the map's total heat")
     fig.colorbar(diff_image, ax=axes[2], label="DE − EN")
     fig.suptitle(title)
+    return fig
+
+
+def plot_token_splits(pairs, tokens_by_word, colors):
+    """Draw EN/DE country pairs as colored boxes, one box per CLIP token."""
+    fig, ax = plt.subplots(figsize=(8.2, 5.5))
+    y = 0.0
+    for pair_idx, (en_word, de_word) in enumerate(pairs):
+        if pair_idx == 2:
+            # Visual divider between Austria/Australia and the other EN/DE country pairs
+            ax.axhline(y + 0.55, color="lightgray", linestyle="--", linewidth=1)
+            y -= 0.15
+        for lang, word in (("EN", en_word), ("DE", de_word)):
+            tokens, color = tokens_by_word[word], colors[word]
+            # Fixed columns for language and word so EN/DE align cleanly
+            ax.text(0.0, y, lang, va="center", fontsize=11.5, fontweight="bold", color=color)
+            ax.text(0.55, y, word, va="center", fontsize=11.5, fontweight="bold", color=color)
+
+            x = 2.6
+            for raw_token in tokens:
+                piece = raw_token.replace("</w>", "")  # hide CLIP's end-of-word marker
+                box = {"boxstyle": "round,pad=0.35", "facecolor": to_rgba(color, 0.15), "edgecolor": color, "lw": 1.5}
+                ax.text(x, y, piece, va="center", fontsize=10.5, family="monospace", fontweight="bold", color=color, bbox=box)
+                x += 0.13 * len(piece) + 0.42  # approximate monospace box width + gap
+
+            plural = "" if len(tokens) == 1 else "s"
+            ax.text(x + 0.15, y, f"({len(tokens)} token{plural})", va="center", fontsize=9.5, color="dimgray")
+            y -= 0.85
+        y -= 0.35
+
+    ax.text(0.0, y + 0.1, "Note: CLIP lowercases text and byte-encodes ö as Ã¶.", fontsize=9, color="dimgray", style="italic")
+    ax.set(xlim=(-0.2, 6.8), ylim=(y - 0.25, 0.75))
+    ax.axis("off")
+    fig.suptitle("How CLIP's tokenizer splits each country name")
     return fig
