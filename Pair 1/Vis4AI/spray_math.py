@@ -1,7 +1,6 @@
 """Pure SpRAy math pipeline: normalize, k-NN graph, Laplacian, spectral clustering, t-SNE."""
 
 import logging
-from collections import Counter
 
 import numpy as np
 from scipy.sparse.csgraph import laplacian
@@ -75,7 +74,7 @@ def cluster_maps(network, normalized_maps, cluster_count, label):
         n_clusters=cluster_count, affinity="precomputed", random_state=RANDOM_SEED
     ).fit_predict(network)
 
-    cluster_sizes = dict(Counter(cluster_labels.tolist()))
+    cluster_sizes = {cid: int((cluster_labels == cid).sum()) for cid in range(cluster_count)}
     log.info(f"{label}: spectral cluster sizes: {cluster_sizes}")
     cluster_averages = {
         cid: normalized_maps[cluster_labels == cid].mean(axis=0)
@@ -95,7 +94,8 @@ def embed_tsne(network, cluster_labels, label, eps=1e-8):
     assert np.all(np.isfinite(embedding))
 
     # Share of each point's 5 nearest 2D neighbors in the same cluster ([:, 1:] skips self)
-    neighbors = NearestNeighbors(n_neighbors=6).fit(embedding).kneighbors(return_distance=False)[:, 1:]
+    nn = NearestNeighbors(n_neighbors=6).fit(embedding)
+    neighbors = nn.kneighbors(return_distance=False)[:, 1:]
     same_cluster_share = (cluster_labels[neighbors] == cluster_labels[:, None]).mean()
     log.info(f"{label}: t-SNE same-cluster neighbours: {same_cluster_share:.3f}")
     return embedding, same_cluster_share

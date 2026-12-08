@@ -18,7 +18,10 @@ def _show_image(ax, data, title=None, title_size=None, frame=True, **imshow_kwar
     """Render a 2D heatmap or PNG with clean axes (no ticks)."""
     image = ax.imshow(data, **imshow_kwargs)
     if title:
-        ax.set_title(title, **({"fontsize": title_size} if title_size else {}))
+        if title_size is not None:
+            ax.set_title(title, fontsize=title_size)
+        else:
+            ax.set_title(title)
     ax.set(xticks=[], yticks=[], frame_on=frame)
     return image
 
@@ -71,7 +74,8 @@ def plot_comparison(results, map_strips, title="SpRAy: Expected (Synthetic) vs. 
     shared_max = max(float(grid_map.max()) for strip in map_strips for _, grid_map in strip)
     fig = plt.figure(figsize=(5.8 * n, 10.2), layout=ConstrainedLayoutEngine(wspace=0.04))
     grid = fig.add_gridspec(3, n, height_ratios=[1.1, 0.58, 1.1])
-    all_tile_axes, tile_image = [], None
+    all_tile_axes = []
+    tile_image = None
     for col, (result, strip) in enumerate(zip(results, map_strips)):
         _plot_spectrum(fig.add_subplot(grid[0, col]), result["label"], result["spectrum_values"], result["cluster_count"])
         inner = grid[1, col].subgridspec(1, len(strip), wspace=0.02)

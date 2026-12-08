@@ -91,10 +91,9 @@ if __name__ == "__main__":
         synthetic_result = analyze_maps(synthetic_maps, "Expected (Synthetic)")
         synthetic_avgs = synthetic_result["cluster_averages"]
         results = [synthetic_result]
-        map_strips = [[
-            *((f"Cluster {cid}", synthetic_avgs[cid]) for cid in range(len(synthetic_avgs))),
-            ("All avg", np.mean(list(synthetic_avgs.values()), axis=0)),
-        ]]
+        synthetic_strip = [(f"Cluster {cid}", avg) for cid, avg in synthetic_avgs.items()]
+        synthetic_strip.append(("All avg", np.mean(list(synthetic_avgs.values()), axis=0)))
+        map_strips = [synthetic_strip]
         # Pick 3 reproducible random photos so all 4 CLIP columns show the exact same examples
         sample_ids = np.random.default_rng(RANDOM_SEED).choice(len(metadata), size=3, replace=False)
 
@@ -106,10 +105,9 @@ if __name__ == "__main__":
                     log.warning(f"{col_label}: graph has {col_res['near_zero_count']} components; check for isolated maps")
                 samples = normalize_maps(maps[sample_ids, channel], f"{col_label} samples")
                 results.append(col_res)
-                map_strips.append([
-                    *((f"Photo {i + 1}", samples[i]) for i in range(3)),
-                    ("All avg", col_res["cluster_averages"][0]),
-                ])
+                strip = [(f"Photo {i + 1}", sample) for i, sample in enumerate(samples)]
+                strip.append(("All avg", col_res["cluster_averages"][0]))
+                map_strips.append(strip)
 
         save_figure(plot_comparison(results, map_strips), figures_dir / "spray_expected_vs_actual.png")
 
@@ -141,8 +139,9 @@ if __name__ == "__main__":
             log.info(f"{en_name} flips {direction} (n={mask.sum()}): median corr={np.median(correlations):.3f}, same peak={same_peak.mean():.1%}")
 
             # Pick the flipped photo with the biggest EN -> DE probability swing
-            swing = np.abs(en_probabilities[:, channel] - de_probabilities[:, channel])
-            example_index = int(np.where(mask, swing, -1).argmax())
+            masked_indices = np.flatnonzero(mask)
+            swing = np.abs(en_probabilities[masked_indices, channel] - de_probabilities[masked_indices, channel])
+            example_index = int(masked_indices[swing.argmax()])
             stem = Path(metadata[example_index]["file"]).stem
             fig_example = plot_flip_example(
                 en_dir / f"gradcam_{stem}.png",

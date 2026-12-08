@@ -39,7 +39,7 @@ def synthetic():
 def test_synthetic_maps_match_settings(synthetic):
     maps, true_groups, _ = synthetic
     assert maps.shape == (NUM_GROUPS * MAPS_PER_GROUP, *HEATMAP_SHAPE)
-    assert Counter(true_groups) == dict.fromkeys(range(NUM_GROUPS), MAPS_PER_GROUP)
+    assert Counter(true_groups) == {group: MAPS_PER_GROUP for group in range(NUM_GROUPS)}
 
 
 def test_one_near_zero_eigenvalue_per_group(synthetic):
@@ -55,9 +55,10 @@ def test_largest_gap_gives_group_count(synthetic):
 
 def test_each_true_group_is_one_cluster(synthetic):
     _, true_groups, result = synthetic
-    pair_counts = Counter(zip(true_groups, result["cluster_labels"]))
-    # Each (true_group, cluster) pair should hold one full group.
-    assert list(pair_counts.values()) == [MAPS_PER_GROUP] * NUM_GROUPS
+    labels = result["cluster_labels"]
+    # True groups and spectral clusters must match one-to-one.
+    assert len(set(zip(true_groups, labels))) == NUM_GROUPS
+    assert len(set(labels)) == NUM_GROUPS
 
 
 def test_tsne_neighbors_share_cluster(synthetic):
