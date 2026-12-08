@@ -1,12 +1,14 @@
-"""Matplotlib figure builders for SpRAy on Grad-CAM heatmaps."""
+"""Matplotlib figure builders for SpRAy, EN/DE flip checks, and CLIP prompt analysis."""
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import to_rgba
 from matplotlib.layout_engine import ConstrainedLayoutEngine
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 
 # Shared layout, title, and grid defaults for all plots
 plt.rcParams.update({
+    "axes.axisbelow": True,
     "figure.constrained_layout.use": True,
     "figure.titlesize": 13,
     "figure.titleweight": "bold",
@@ -26,7 +28,7 @@ def _show_image(ax, data, title=None, title_size=None, frame=True, **imshow_kwar
     return image
 
 
-def _plot_spectrum(ax, label, spectrum_values, cluster_count):
+def _plot_spectrum(ax, label, spectrum_values, cluster_count, y_max=None):
     """Plot the normalized Laplacian spectrum and highlight the largest eigengap."""
     spectrum_indices = np.arange(1, len(spectrum_values) + 1)
     assert np.all(np.isfinite(spectrum_values))
@@ -36,27 +38,36 @@ def _plot_spectrum(ax, label, spectrum_values, cluster_count):
     before_gap_y, after_gap_y = spectrum_values[cluster_count - 1], spectrum_values[cluster_count]
     ax.plot([cluster_count, cluster_count + 1], [before_gap_y, after_gap_y], "o", color="tab:red", zorder=3)
 
-    # Vertical padding scaled to the curve's height (floor avoids zero if all values match)
-    offset = max(float(spectrum_values.max() - spectrum_values.min()), 1e-12) * 0.16
+    # Vertical padding scaled to the shared curve height (floor avoids zero if all values match)
+    top_value = float(spectrum_values.max()) if y_max is None else float(y_max)
+    offset = max(top_value - float(spectrum_values.min()), 1e-12) * 0.14
     arrow_y = float(spectrum_values[:cluster_count].max()) + offset
     plural = "" if cluster_count == 1 else "s"
     annotation = f"{cluster_count} eigenvalue{plural}\nbefore largest gap\n→ {cluster_count} cluster{plural}"
 
+    ax.axvline(cluster_count + 0.5, color="gray", linestyle="--", zorder=1.5)
     if cluster_count > 1:
         ax.annotate("", xy=(cluster_count, arrow_y), xytext=(1, arrow_y), arrowprops={"arrowstyle": "<->", "color": "tab:blue"})
-    ax.text(0.02, 0.97, annotation, transform=ax.transAxes, va="top", color="tab:blue", bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8})
+    ax.text(
+        0.03, 0.97, annotation, transform=ax.transAxes, va="top", color="tab:blue", zorder=4,
+        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.95, "pad": 2.5},
+    )
 
-    ax.axvline(cluster_count + 0.5, color="gray", linestyle="--")
     ax.annotate("", xy=(cluster_count + 1, after_gap_y), xytext=(cluster_count, before_gap_y), arrowprops={"arrowstyle": "<->", "color": "tab:red"})
-    ax.text(cluster_count + 0.65, (before_gap_y + after_gap_y) / 2, f"gap = {after_gap_y - before_gap_y:.3f}", va="center", color="tab:red")
+    ax.text(
+        cluster_count + 0.8, (before_gap_y + after_gap_y) / 2, f"gap = {after_gap_y - before_gap_y:.3f}",
+        va="center", color="tab:red", zorder=4,
+        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.5},
+    )
 
     ax.set(
         title=f"{label}: Normalized Laplacian spectrum",
         xlabel="Eigenvalue index (1-based)",
         ylabel="Eigenvalue",
         xticks=spectrum_indices,
-        ylim=(-offset / 2, max(float(spectrum_values.max()) + offset / 2, arrow_y + 2 * offset)),
+        ylim=(-offset / 2, max(top_value + offset * 0.8, arrow_y + 2 * offset)),
     )
+    ax.tick_params(axis="x", labelsize=8)
     ax.grid()
 
 
@@ -69,31 +80,31 @@ def _plot_tsne_map(ax, label, embedding, cluster_labels):
 
 
 def plot_comparison(results, map_strips, title="SpRAy: Expected (Synthetic) vs. Actual (CLIP Grad-CAMs)"):
-    """Plot runs side by side: spectrum (top), 1x4 heatmap strip (middle), t-SNE (bottom)."""
+    """Plot runs side by side: spectrum (top), heatmap strip (middle), t-SNE (bottom)."""
     n = len(results)
+    shared_spectrum_max = max(float(result["spectrum_values"].max()) for result in results)
     shared_max = max(float(grid_map.max()) for strip in map_strips for _, grid_map in strip)
-    fig = plt.figure(figsize=(5.8 * n, 10.2), layout=ConstrainedLayoutEngine(wspace=0.04))
+    assert np.isfinite(shared_max) and shared_max > 0
+    fig = plt.figure(figsize=(5.8 * n, 10.4), layout=ConstrainedLayoutEngine(wspace=0.04))
     grid = fig.add_gridspec(3, n, height_ratios=[1.1, 0.58, 1.1])
     all_tile_axes = []
-    tile_image = None
+    tile_images = []
     for col, (result, strip) in enumerate(zip(results, map_strips)):
-        _plot_spectrum(fig.add_subplot(grid[0, col]), result["label"], result["spectrum_values"], result["cluster_count"])
-        inner = grid[1, col].subgridspec(1, len(strip), wspace=0.02)
-        for idx, (tile_title, grid_map) in enumerate(strip):
-            ax_tile = fig.add_subplot(inner[0, idx])
-            tile_image = _show_image(ax_tile, grid_map, tile_title, title_size=8.5, cmap="jet", vmin=0, vmax=shared_max)
-            all_tile_axes.append(ax_tile)
+        _plot_spectrum(fig.add_subplot(grid[0, col]), result["label"], result["spectrum_values"], result["cluster_count"], y_max=shared_spectrum_max)
+        tile_axes = grid[1, col].subgridspec(1, len(strip)).subplots(squeeze=False)[0]
+        for ax_tile, (tile_title, grid_map) in zip(tile_axes, strip):
+            tile_images.append(_show_image(ax_tile, grid_map, tile_title, title_size=9.5, cmap="jet", vmin=0, vmax=shared_max))
+        all_tile_axes.extend(tile_axes)
         _plot_tsne_map(fig.add_subplot(grid[2, col]), result["label"], result["embedding"], result["cluster_labels"])
-    cbar = fig.colorbar(tile_image, ax=all_tile_axes, location="left", fraction=0.010, pad=0.014, label="Heat share")
-    cbar.ax.yaxis.set_major_locator(plt.MaxNLocator(4))
-    cbar.ax.tick_params(labelsize=8)
+    cbar = fig.colorbar(tile_images[0], ax=all_tile_axes, location="left", fraction=0.015, aspect=12, pad=0.014, label="Heat share", ticks=MaxNLocator(4))
+    cbar.ax.tick_params(labelsize=9)
     fig.suptitle(title)
     return fig
 
 
 def plot_flip_example(en_png_path, de_png_path, title):
     """Stack one flipped photo's EN and DE Grad-CAM overlay PNGs."""
-    fig, axes = plt.subplots(2, 1, figsize=(10, 7.2))
+    fig, axes = plt.subplots(2, 1, figsize=(10, 7.6), layout=ConstrainedLayoutEngine(h_pad=0.14))
     for ax, png_path, language in zip(axes, (en_png_path, de_png_path), ("EN", "DE")):
         _show_image(ax, plt.imread(png_path), frame=False)
         ax.set_ylabel(language, fontsize=12, fontweight="bold", rotation=0, labelpad=20, va="center")
@@ -103,7 +114,7 @@ def plot_flip_example(en_png_path, de_png_path, title):
 
 def plot_flip_avg_maps(en_average, de_average, en_label, de_label, title):
     """Plot average EN vs. DE 7x7 heatmaps and their difference on the same scale."""
-    fig, axes = plt.subplots(1, 3, figsize=(11.2, 3.6), layout=ConstrainedLayoutEngine(wspace=0.08))
+    fig, axes = plt.subplots(1, 3, figsize=(11.4, 4.0), layout=ConstrainedLayoutEngine(wspace=0.08, h_pad=0.14))
     shared_max = max(float(en_average.max()), float(de_average.max()))
     assert np.isfinite(shared_max) and shared_max > 0
 
@@ -114,7 +125,8 @@ def plot_flip_avg_maps(en_average, de_average, en_label, de_label, title):
     diff_title = f"Difference (DE − EN)\nmax |Δ| = {np.abs(diff).max():.4f}"
     diff_image = _show_image(axes[2], diff, diff_title, cmap="RdBu_r", vmin=-shared_max, vmax=shared_max)
 
-    fig.colorbar(en_image, ax=list(axes[:2]), label="Share of the map's total heat")
+    heat_cbar = fig.colorbar(en_image, ax=list(axes[:2]))
+    heat_cbar.set_label("Share of the map's total heat", labelpad=8)
     fig.colorbar(diff_image, ax=axes[2], label="DE − EN")
     fig.suptitle(title)
     return fig
@@ -135,20 +147,20 @@ def plot_token_splits(pairs, tokens_by_word, colors):
             ax.text(0.0, y, lang, va="center", fontsize=11.5, fontweight="bold", color=color)
             ax.text(0.55, y, word, va="center", fontsize=11.5, fontweight="bold", color=color)
 
-            x = 2.6
+            x = 2.4
             for raw_token in tokens:
-                piece = raw_token.replace("</w>", "")  # hide CLIP's end-of-word marker
-                box = {"boxstyle": "round,pad=0.35", "facecolor": to_rgba(color, 0.15), "edgecolor": color, "lw": 1.5}
+                piece = raw_token.removesuffix("</w>")  # hide CLIP's end-of-word marker
+                box = {"boxstyle": "round,pad=0.32", "facecolor": to_rgba(color, 0.15), "edgecolor": color, "lw": 1.5}
                 ax.text(x, y, piece, va="center", fontsize=10.5, family="monospace", fontweight="bold", color=color, bbox=box)
-                x += 0.13 * len(piece) + 0.42  # approximate monospace box width + gap
+                x += 0.115 * len(piece) + 0.30  # approximate monospace box width + gap
 
             plural = "" if len(tokens) == 1 else "s"
-            ax.text(x + 0.15, y, f"({len(tokens)} token{plural})", va="center", fontsize=9.5, color="dimgray")
+            ax.text(5.15, y, f"({len(tokens)} token{plural})", va="center", fontsize=9.5, color="dimgray")
             y -= 0.85
         y -= 0.35
 
-    ax.text(0.0, y + 0.1, "Note: CLIP lowercases text and byte-encodes ö as Ã¶.", fontsize=9, color="dimgray", style="italic")
-    ax.set(xlim=(-0.2, 6.8), ylim=(y - 0.25, 0.75))
+    ax.text(0.0, y + 0.1, "Note: CLIP lowercases text and byte-encodes ö as Ã¶.", fontsize=9.5, color="dimgray", style="italic")
+    ax.set(xlim=(-0.2, 6.5), ylim=(y - 0.25, 0.75))
     ax.axis("off")
     fig.suptitle("How CLIP's tokenizer splits each country name")
     return fig
@@ -185,22 +197,22 @@ def plot_prompt_space(pair_distances, pairs, word_to_xy, explained, colors):
         color = colors[en_word]
         if en_word == de_word:
             # Inner dot + outer ring mark an identical EN/DE prompt on the exact same spot
-            ax_map.scatter(*en_xy, s=90, color=color, zorder=3)
-            ax_map.scatter(*en_xy, s=220, facecolors="none", edgecolors=color, linewidths=1.5, zorder=2)
-            ax_map.annotate(f"{en_word} = {de_word}", xy=en_xy, xytext=(0, 14), textcoords="offset points", ha="center", fontsize=9, color=color)
+            ax_map.scatter(en_xy[0], en_xy[1], s=90, color=color, zorder=3)
+            ax_map.scatter(en_xy[0], en_xy[1], s=220, facecolors="none", edgecolors=color, linewidths=1.5, zorder=2)
+            ax_map.annotate(f"{en_word} = {de_word}", xy=en_xy, xytext=(0, 16), textcoords="offset points", ha="center", va="center", fontsize=9, color=color)
             continue
         for word, xy in ((en_word, en_xy), (de_word, de_xy)):
-            ax_map.scatter(*xy, s=75, color=color, zorder=3)
+            ax_map.scatter(xy[0], xy[1], s=75, color=color, zorder=3)
             dx, dy, align = offsets.get(word, (0, 10, "center"))
             ax_map.annotate(word, xy=xy, xytext=(dx, dy), textcoords="offset points", ha=align, va="center", fontsize=9, color=color)
-        ax_map.annotate("", xy=de_xy, xytext=en_xy, arrowprops={"arrowstyle": "->", "color": color, "lw": 1.4, "shrinkA": 5, "shrinkB": 5})
+        ax_map.annotate("", xy=de_xy, xytext=en_xy, arrowprops={"arrowstyle": "->", "color": color, "lw": 1.4, "shrinkA": 6, "shrinkB": 6})
 
-    ax_map.set_aspect("equal")
+    ax_map.set_aspect("equal", adjustable="datalim")
     ax_map.margins(x=0.42, y=0.25)
     ax_map.set(
-        xlabel="2D PCA 1 (no units)",
-        ylabel="2D PCA 2 (no units)",
-        title=f"All {len(pairs)} country pairs in 2D ({explained.sum():.0%} of pair variance)",
+        xlabel="PCA 1 (no units)",
+        ylabel="PCA 2 (no units)",
+        title=f"All {len(pairs)} country pairs in 2D ({explained.sum():.0%} of prompt variance)",
     )
     ax_map.tick_params(labelbottom=False, labelleft=False, length=0)
     ax_map.grid()
