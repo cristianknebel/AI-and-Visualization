@@ -150,7 +150,6 @@ if __name__ == "__main__":
         tokens_by_word = {word: tokenizer.tokenize(word) for pair in pairs for word in pair}
         for word, tokens in tokens_by_word.items():
             log.info(f"CLIP tokens {word:11s}: {tokens} ({len(tokens)} tok)")
-        save_figure(spray_plots.plot_token_splits(pairs, tokens_by_word, PROMPT_COLORS), figures_dir / "clip_tokens.png")
 
         unique_words = list(tokens_by_word)
         model = CLIPModel.from_pretrained(CLIP_MODEL_NAME).eval()
@@ -175,7 +174,7 @@ if __name__ == "__main__":
             log.info(f"CLIP prompt {en_word:9s} -> {de_word:11s}: similarity={similarity:.3f} (cosine dist={distance:.4f})")
 
         save_figure(
-            spray_plots.plot_prompt_space(pair_distances, pairs, word_to_xy, explained, PROMPT_COLORS),
+            spray_plots.plot_prompt_space(pairs, tokens_by_word, pair_distances, word_to_xy, explained, PROMPT_COLORS),
             figures_dir / "prompt_embedding_space.png",
         )
 

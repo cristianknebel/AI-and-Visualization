@@ -129,9 +129,8 @@ def plot_flip_avg_maps(en_average, de_average, en_label, de_label, title):
     return fig
 
 
-def plot_token_splits(pairs, tokens_by_word, colors):
+def _plot_token_splits(ax, pairs, tokens_by_word, colors):
     """Draw EN/DE country pairs as colored boxes, one box per CLIP token."""
-    fig, ax = plt.subplots(figsize=(8.2, 5.5))
     y = 0.0
     for pair_idx, (en_word, de_word) in enumerate(pairs):
         if pair_idx == 2:
@@ -141,33 +140,35 @@ def plot_token_splits(pairs, tokens_by_word, colors):
         for lang, word in (("EN", en_word), ("DE", de_word)):
             tokens, color = tokens_by_word[word], colors[word]
             # Fixed columns for language and word so EN/DE align cleanly
-            ax.text(0.0, y, lang, va="center", fontsize=11.5, fontweight="bold", color=color)
-            ax.text(0.55, y, word, va="center", fontsize=11.5, fontweight="bold", color=color)
+            ax.text(0.0, y, lang, va="center", fontsize=10, fontweight="bold", color=color)
+            ax.text(0.55, y, word, va="center", fontsize=10, fontweight="bold", color=color)
 
-            x = 2.4
+            x = 2.45
             for raw_token in tokens:
                 piece = raw_token.removesuffix("</w>")  # hide CLIP's end-of-word marker
-                box = {"boxstyle": "round,pad=0.32", "facecolor": to_rgba(color, 0.15), "edgecolor": color, "lw": 1.5}
-                ax.text(x, y, piece, va="center", fontsize=10.5, family="monospace", fontweight="bold", color=color, bbox=box)
-                x += 0.115 * len(piece) + 0.30  # approximate monospace box width + gap
+                box = {"boxstyle": "round,pad=0.28", "facecolor": to_rgba(color, 0.15), "edgecolor": color, "lw": 1.3}
+                ax.text(x, y, piece, va="center", fontsize=9.5, family="monospace", fontweight="bold", color=color, bbox=box)
+                x += 0.145 * len(piece) + 0.34  # approximate monospace box width + gap
 
-            plural = "" if len(tokens) == 1 else "s"
-            ax.text(5.15, y, f"({len(tokens)} token{plural})", va="center", fontsize=9.5, color="dimgray")
+            ax.text(5.05, y, f"({len(tokens)} tok)", va="center", fontsize=9, color="dimgray")
             y -= 0.85
         y -= 0.35
 
-    ax.text(0.0, y + 0.1, "Note: CLIP lowercases text and byte-encodes ö as Ã¶.", fontsize=9.5, color="dimgray", style="italic")
-    ax.set(xlim=(-0.2, 6.5), ylim=(y - 0.25, 0.75))
+    ax.text(0.0, y + 0.1, "Note: CLIP lowercases text and byte-encodes ö as Ã¶.", fontsize=8.5, color="dimgray", style="italic")
+    ax.set(xlim=(-0.15, 6.0), ylim=(y - 0.25, 0.75), title="CLIP tokenizer splits")
     ax.axis("off")
-    fig.suptitle("How CLIP's tokenizer splits each country name")
-    return fig
 
 
-def plot_prompt_space(pair_distances, pairs, word_to_xy, explained, colors):
-    """Left: exact 512-D cosine distance. Right: 2D PCA map of all unique country prompts."""
-    fig, (ax_bars, ax_map) = plt.subplots(1, 2, figsize=(12.2, 4.4))
+def plot_prompt_space(pairs, tokens_by_word, pair_distances, word_to_xy, explained, colors):
+    """3-panel CLIP text check: token splits (left), 512-D distance (middle), 2D PCA (right)."""
+    fig, (ax_tokens, ax_bars, ax_map) = plt.subplots(
+        1, 3, figsize=(17.2, 4.7), width_ratios=[1.15, 1.0, 1.05], layout=ConstrainedLayoutEngine(wspace=0.06)
+    )
 
-    # Left: exact 512-D cosine distance (1 - cos; 0 = identical) across all pairs
+    # Left: how CLIP's tokenizer splits each country name
+    _plot_token_splits(ax_tokens, pairs, tokens_by_word, colors)
+
+    # Middle: exact 512-D cosine distance (1 - cos; 0 = identical) across all pairs
     labels, distances, bar_colors = zip(*pair_distances)
     bars = ax_bars.barh(labels, distances, color=bar_colors, alpha=0.9, height=0.55)
     ax_bars.bar_label(bars, fmt="%.3f", padding=5, fontsize=9.5)
@@ -205,7 +206,7 @@ def plot_prompt_space(pair_distances, pairs, word_to_xy, explained, colors):
         ax_map.annotate("", xy=de_xy, xytext=en_xy, arrowprops={"arrowstyle": "->", "color": color, "lw": 1.4, "shrinkA": 6, "shrinkB": 6})
 
     ax_map.set_aspect("equal", adjustable="datalim")
-    ax_map.margins(x=0.42, y=0.25)
+    ax_map.margins(x=0.58, y=0.25)
     ax_map.set(
         xlabel="PCA 1 (no units)",
         ylabel="PCA 2 (no units)",
@@ -214,5 +215,5 @@ def plot_prompt_space(pair_distances, pairs, word_to_xy, explained, colors):
     ax_map.tick_params(labelbottom=False, labelleft=False, length=0)
     ax_map.grid()
 
-    fig.suptitle("CLIP prompt embeddings: EN → DE shift")
+    fig.suptitle("CLIP text prompts: tokenization & EN → DE embedding shift")
     return fig
