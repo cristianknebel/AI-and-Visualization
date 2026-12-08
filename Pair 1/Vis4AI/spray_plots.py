@@ -67,23 +67,6 @@ def plot_spectrum(label, spectrum_values, cluster_count, ax=None):
     return fig
 
 
-def plot_cluster_maps(label, cluster_averages, cluster_sizes):
-    """Plot cluster-average heatmaps on a shared color scale."""
-    cluster_count = len(cluster_averages)
-    assert cluster_count > 0
-    fig, axes = plt.subplots(1, cluster_count, squeeze=False, figsize=(3.3 * cluster_count, 3))
-    shared_max = max(average.max() for average in cluster_averages.values())
-    assert np.isfinite(shared_max) and shared_max > 0
-
-    image = None
-    for ax, (cid, average) in zip(axes[0], cluster_averages.items()):
-        image = _show_image(ax, average, f"Cluster {cid} (n={cluster_sizes.get(cid, 0)})", cmap="jet", vmin=0, vmax=shared_max)
-
-    fig.colorbar(image, ax=list(axes[0]), label="Share of the map's total heat")
-    fig.suptitle(f"{label}: Cluster-average heatmaps")
-    return fig
-
-
 def plot_tsne_map(label, embedding, cluster_labels, ax=None):
     """Plot the 2D t-SNE embedding colored by spectral cluster."""
     fig, ax = _ensure_ax(ax, figsize=(7, 6))
@@ -94,22 +77,21 @@ def plot_tsne_map(label, embedding, cluster_labels, ax=None):
     return fig
 
 
-def plot_spectrum_and_tsne(result, ax_spectrum=None, ax_tsne=None):
-    """Plot one run's spectrum and t-SNE map as a vertical pair."""
-    assert (ax_spectrum is None) == (ax_tsne is None)
-    if ax_spectrum is None:
-        _, (ax_spectrum, ax_tsne) = plt.subplots(2, 1, figsize=(6, 7.6))
-    plot_spectrum(result["label"], result["spectrum_values"], result["cluster_count"], ax=ax_spectrum)
-    plot_tsne_map(result["label"], result["embedding"], result["cluster_labels"], ax=ax_tsne)
-    return ax_spectrum.figure
-
-
-def plot_comparison(results, title="SpRAy: Expected (Synthetic) vs. Actual (CLIP Grad-CAMs)"):
-    """Plot multiple runs' spectrum + t-SNE pairs side by side."""
+def plot_comparison(results, map_strips, title="SpRAy: Expected (Synthetic) vs. Actual (CLIP Grad-CAMs)"):
+    """Plot runs side by side: spectrum (top), 1x4 heatmap strip (middle), t-SNE (bottom)."""
     n = len(results)
-    fig, axes = plt.subplots(2, n, squeeze=False, figsize=(5.8 * n, 7.6))
-    for col, result in enumerate(results):
-        plot_spectrum_and_tsne(result, axes[0, col], axes[1, col])
+    fig = plt.figure(figsize=(5.8 * n, 10.2))
+    subfigs = fig.subfigures(1, n, wspace=0.06)
+    for subfig, result, strip in zip(np.atleast_1d(subfigs), results, map_strips):
+        grid = subfig.add_gridspec(3, 1, height_ratios=[1.1, 0.58, 1.1])
+        plot_spectrum(result["label"], result["spectrum_values"], result["cluster_count"], ax=subfig.add_subplot(grid[0]))
+        inner = grid[1].subgridspec(1, len(strip), wspace=0.04)
+        strip_max = max(float(grid_map.max()) for _, grid_map in strip)
+        for idx, (tile_title, grid_map) in enumerate(strip):
+            ax_tile = subfig.add_subplot(inner[0, idx])
+            _show_image(ax_tile, grid_map, cmap="jet", vmin=0, vmax=strip_max)
+            ax_tile.set_title(tile_title, fontsize=8.5)
+        plot_tsne_map(result["label"], result["embedding"], result["cluster_labels"], ax=subfig.add_subplot(grid[2]))
     fig.suptitle(title)
     return fig
 
