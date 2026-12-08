@@ -20,10 +20,7 @@ def _show_image(ax, data, title=None, title_size=None, frame=True, **imshow_kwar
     """Render a 2D heatmap or PNG with clean axes (no ticks)."""
     image = ax.imshow(data, **imshow_kwargs)
     if title:
-        if title_size is not None:
-            ax.set_title(title, fontsize=title_size)
-        else:
-            ax.set_title(title)
+        ax.set_title(title, fontsize=title_size or plt.rcParams["axes.titlesize"])
     ax.set(xticks=[], yticks=[], frame_on=frame)
     return image
 

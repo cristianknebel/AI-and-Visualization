@@ -1,4 +1,4 @@
-"""Pure SpRAy math pipeline: normalize, k-NN graph, Laplacian, spectral clustering, t-SNE."""
+"""Pure math helpers for SpRAy, heatmap comparisons, and CLIP prompt PCA."""
 
 import logging
 
@@ -29,7 +29,6 @@ def normalize_maps(maps, label):
         maps = maps[nonempty]
 
     assert len(maps) > 0
-    # Scale each map into shares summing to 1
     normalized_maps = maps / maps.sum(axis=(1, 2), keepdims=True)
     assert np.allclose(normalized_maps.sum(axis=(1, 2)), 1)
     log.info(f"{label}: normalized {len(normalized_maps)} maps to sum 1")
@@ -61,26 +60,19 @@ def compute_laplacian_spectrum(network, label, spectrum_size=20):
 
     log.info(f"{label}: first {spectrum_size} eigenvalues: {spectrum_values.round(3)}")
     log.info(f"{label}: graph components (near-zero eigenvalues): {near_zero_count}")
-    log.info(
-        f"{label}: largest eigengap: {gaps.max():.3f}, "
-        f"after eigenvalue {cluster_count}; inferred clusters: {cluster_count}"
-    )
+    log.info(f"{label}: largest eigengap: {gaps.max():.3f} (inferred {cluster_count} clusters)")
     return spectrum_values, near_zero_count, cluster_count
 
 
 def cluster_maps(network, normalized_maps, cluster_count, label):
     """Run spectral clustering and compute per-cluster average heatmaps."""
-    cluster_labels = SpectralClustering(
+    labels = SpectralClustering(
         n_clusters=cluster_count, affinity="precomputed", random_state=RANDOM_SEED
     ).fit_predict(network)
-
-    cluster_sizes = {cid: int((cluster_labels == cid).sum()) for cid in range(cluster_count)}
-    log.info(f"{label}: spectral cluster sizes: {cluster_sizes}")
-    cluster_averages = {
-        cid: normalized_maps[cluster_labels == cid].mean(axis=0)
-        for cid in range(cluster_count)
-    }
-    return cluster_labels, cluster_sizes, cluster_averages
+    sizes = {cid: int((labels == cid).sum()) for cid in range(cluster_count)}
+    averages = {cid: normalized_maps[labels == cid].mean(axis=0) for cid in range(cluster_count)}
+    log.info(f"{label}: spectral cluster sizes: {sizes}")
+    return labels, sizes, averages
 
 
 def embed_tsne(network, cluster_labels, label, eps=1e-8):
@@ -152,9 +144,7 @@ def compare_heatmaps(maps_a, maps_b):
     correlations = np.array([np.corrcoef(a, b)[0, 1] for a, b in zip(flat_a, flat_b)])
     assert np.all(np.isfinite(correlations))
 
-    # Whether both maps share the same hottest cell
-    same_peak = flat_a.argmax(axis=1) == flat_b.argmax(axis=1)
-    return correlations, same_peak
+    return correlations, flat_a.argmax(axis=1) == flat_b.argmax(axis=1)
 
 
 def project_embeddings_pca(embeddings):
