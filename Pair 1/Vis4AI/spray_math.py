@@ -6,7 +6,9 @@ from collections import Counter
 import numpy as np
 from scipy.sparse.csgraph import laplacian
 from sklearn.cluster import SpectralClustering
+from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
+from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.neighbors import NearestNeighbors, kneighbors_graph
 
 HEATMAP_SHAPE = (7, 7)
@@ -149,3 +151,11 @@ def compare_heatmaps(maps_a, maps_b):
     # Whether both maps share the same hottest cell
     same_peak = flat_a.argmax(axis=1) == flat_b.argmax(axis=1)
     return correlations, same_peak
+
+
+def project_embeddings_pca(embeddings):
+    """Project embeddings to 2D with PCA and compute pairwise cosine similarities."""
+    # Compress high-dimensional vectors to 2D for plotting while keeping full-space similarities
+    pca = PCA(n_components=2)
+    coords = pca.fit_transform(embeddings)
+    return coords, pca.explained_variance_ratio_, cosine_similarity(embeddings)

@@ -15,6 +15,7 @@ from spray_math import (
     compare_heatmaps,
     make_synthetic_maps,
     normalize_maps,
+    project_embeddings_pca,
 )
 
 SPOTS = ((0, 0), (2, 2), (4, 4))  # Top-left corner of each 3x3 hot spot.
@@ -88,3 +89,18 @@ def test_normalize_maps_drops_all_zero_maps(synthetic):
     cleaned = normalize_maps(with_empty, "ZeroCheck")
     assert len(cleaned) == 2
     assert np.allclose(cleaned.sum(axis=(1, 2)), 1.0)
+
+
+def test_project_embeddings_pca_preserves_similarity():
+    # Two identical vectors on axis 0 and two perpendicular vectors on axes 1 and 2.
+    vectors = np.array([
+        [1.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+    ])
+    coords, explained, similarities = project_embeddings_pca(vectors)
+    assert coords.shape == (4, 2)
+    assert np.isclose(similarities[0, 1], 1.0)
+    assert np.isclose(similarities[0, 2], 0.0)
+    assert 0.0 < explained.sum() <= 1.0 + 1e-12

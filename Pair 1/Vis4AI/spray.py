@@ -7,7 +7,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from transformers import CLIPTokenizer
+import torch
+from sklearn.preprocessing import normalize
+from transformers import CLIPModel, CLIPTokenizer
 
 from spray_math import (
     HEATMAP_SHAPE,
@@ -16,6 +18,7 @@ from spray_math import (
     compare_heatmaps,
     make_synthetic_maps,
     normalize_maps,
+    project_embeddings_pca,
 )
 from spray_plots import plot_comparison, plot_flip_avg_maps, plot_flip_example, plot_token_splits
 
@@ -28,6 +31,7 @@ MAKE_EN_VS_DE = True
 MAKE_TOKENIZER_CHECK = True
 LABEL_SETS = {"EN": ("Austria", "Australia"), "DE": ("Österreich", "Australien")}
 CLIP_MODEL_NAME = "openai/clip-vit-base-patch32"
+PROMPT_TEMPLATE = "a photo i took in {}."
 PROMPT_COLORS = {
     "Austria": "#c8102e",
     "Österreich": "#c8102e",
@@ -149,7 +153,7 @@ if __name__ == "__main__":
             save_figure(fig_example, figures_dir / f"en_vs_de_{en_name.lower()}_flip_example.png")
             save_figure(fig_avg, figures_dir / f"en_vs_de_{en_name.lower()}_flips_avg.png")
 
-    # --- 4. CLIP tokenizer check ---
+    # --- 4. CLIP tokenizer & prompt embedding check ---
     if MAKE_TOKENIZER_CHECK:
         pairs = list(zip(LABEL_SETS["EN"], LABEL_SETS["DE"])) + [("Germany", "Deutschland"), ("Japan", "Japan")]
         tokenizer = CLIPTokenizer.from_pretrained(CLIP_MODEL_NAME)
@@ -157,5 +161,23 @@ if __name__ == "__main__":
         for word, tokens in tokens_by_word.items():
             log.info(f"CLIP tokens {word:11s}: {tokens} ({len(tokens)} tok)")
         save_figure(plot_token_splits(pairs, tokens_by_word, PROMPT_COLORS), figures_dir / "clip_tokens.png")
+
+        unique_words = list(tokens_by_word)
+        word_index = {word: idx for idx, word in enumerate(unique_words)}
+        model = CLIPModel.from_pretrained(CLIP_MODEL_NAME).eval()
+        inputs = tokenizer([PROMPT_TEMPLATE.format(word) for word in unique_words], return_tensors="pt", padding=True)
+        with torch.no_grad():
+            # No gradient tracking needed because we are only reading CLIP embeddings, not training
+            output = model.get_text_features(**inputs)
+            # Newer transformers versions wrap the tensor in an output object
+            vectors = output if isinstance(output, torch.Tensor) else output.pooler_output
+        embeddings = normalize(vectors.numpy())  # unit length, matching CLIP's cosine scoring
+
+        _, explained, similarities = project_embeddings_pca(embeddings)
+        log.info(f"CLIP prompt 2D PCA explained variance: {explained.sum():.0%}")
+        for en_word, de_word in pairs:
+            similarity = float(similarities[word_index[en_word], word_index[de_word]])
+            distance = max(0.0, 1.0 - similarity)
+            log.info(f"CLIP prompt {en_word:9s} -> {de_word:11s}: similarity={similarity:.3f} (cosine dist={distance:.4f})")
 
     plt.show()
