@@ -1,0 +1,213 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{fontspec}
+\setmainfont{Lato}
+\setsansfont{Lato}
+\usetheme{default}
+\definecolor{navy}{HTML}{17324D}
+\definecolor{red}{HTML}{B51F38}
+\definecolor{blue}{HTML}{245A9B}
+\setbeamercolor{frametitle}{fg=navy}
+\setbeamercolor{title}{fg=navy}
+\setbeamercolor{structure}{fg=blue}
+\setbeamercolor{block title}{bg=navy!8,fg=navy}
+\setbeamercolor{block body}{bg=navy!4}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\scriptsize The Visionaires \quad \insertframenumber/\inserttotalframenumber\hspace{4mm}\vspace{2mm}}
+\setbeamertemplate{itemize items}[circle]
+\newcommand{\smallsource}[1]{\vspace{2pt}{\tiny\color{gray}Source: #1}}
+\title{Austria or Australia?}
+\subtitle{Can CLIP tell two countries apart from images alone, or does it only know the postcards?}
+\author{The Visionaires · Cristian · Alexander · Shamekh · Eiman}
+\date{9 December 2026}
+% NotebookLM production prompt (do not narrate):
+% Use slides.pdf and script.md as the sole sources. Follow all nine slides in order.
+% Narrate the matching script sections without adding facts, dialogue, or slides.
+% Keep the video strictly under 10:00 at normal speed and verify its duration.
+\begin{document}
+
+\begin{frame}[plain]
+\begin{columns}[T,onlytextwidth]
+\column{0.47\textwidth}
+\vspace{12mm}
+{\Huge\bfseries Austria \textcolor{red}{or}\\ Australia?}\par\vspace{5mm}
+{\large Can CLIP tell two countries apart from images alone, or does it only know the postcards?}\par\vspace{8mm}
+{\small The Visionaires · JKU Visualization}\par
+\column{0.50\textwidth}
+\centering
+\includegraphics[width=0.46\linewidth,height=0.43\textheight,keepaspectratio]{assets/cover_austria.png}\hfill
+\includegraphics[width=0.46\linewidth,height=0.43\textheight,keepaspectratio]{assets/cover_australia.png}\\[2mm]
+{\color{red}Austria}\hspace{16mm}{\color{blue}Australia}
+\end{columns}
+\vfill
+\centering\small CLIP ViT-B/32 \quad Country211 \quad Zero-shot classification
+\end{frame}
+
+\begin{frame}{Problem and motivation}
+\vspace{5mm}
+{\Large\bfseries Two similar names, two different places. What does CLIP actually recognize?}\par\vspace{8mm}
+\begin{columns}[T,onlytextwidth]
+\column{0.60\textwidth}
+\begin{itemize}\setlength\itemsep{4mm}
+\item CLIP compares a photo with text prompts and chooses the closer text representation.
+\item Country211 supplies geotagged photos labeled by country.
+\item A correct answer could reflect landmarks, scene stereotypes, or wording.
+\end{itemize}
+\column{0.36\textwidth}
+\begin{block}{Our question}
+When CLIP says Austria or Australia, what evidence in the photo and prompt supports that choice?
+\end{block}
+\end{columns}
+\smallsource{Midpoint presentation, problem and motivation; repository README}
+\end{frame}
+
+\begin{frame}{One model, two pairs, two phases}
+\vspace{5mm}
+\begin{tabular}{p{1.8cm}p{5.1cm}p{5.1cm}}
+\toprule
+ & \textbf{Phase I: behavior} & \textbf{Phase II: learned evidence}\\
+\midrule
+\textbf{Pair 1} & AI-aided: language shift and prediction explorer & Human-only: Grad-CAM, SpRAy, prompt embeddings\\[3mm]
+\textbf{Pair 2} & Human-only: five prompt conditions & AI-aided: image embeddings and neuron evidence\\
+\bottomrule
+\end{tabular}
+\vspace{8mm}
+\begin{block}{Different analysis populations}
+Pair 1: 500 photos. Pair 2: 600 photos across train, validation, and test.
+\end{block}
+\end{frame}
+
+\begin{frame}{Phase I: German names changed 93 predictions}
+\begin{columns}[T,onlytextwidth]
+\column{0.69\textwidth}
+\centering\includegraphics[width=\linewidth,height=0.76\textheight,keepaspectratio]{../Pair 1/AI4Vis/language_shift_scatter.png}
+\column{0.29\textwidth}
+\vspace{7mm}
+{\Huge\color{red}\textbf{93 / 500}}\par\medskip
+Predictions changed from Austria to Australia when country names changed to German.\par\medskip
+The photo did not change.
+\end{columns}
+\smallsource{Pair 1, Language Shift figure and Prediction Explorer}
+\end{frame}
+
+\begin{frame}{Phase I: Pair 2 found a prompt trade-off}
+\vspace{4mm}
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Prompt condition} & \textbf{AT correct / 300} & \textbf{AU correct / 300} & \textbf{Total / 600}\\
+\midrule
+English names & 205 & 284 & 489\\[2mm]
+English photo template & 231 & 267 & 498\\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{8mm}
+\begin{block}{Baseline for Phase II}
+The photo template made \textbf{102 errors} across all 600 images. The notebook labels the chart ``test,'' but includes all three splits.
+\end{block}
+\smallsource{Pair 2 notebook, confusion matrices and Phase II bridge cell}
+\end{frame}
+
+\begin{frame}{Phase I: errors concentrated in ambiguous scenes}
+\vspace{4mm}
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}
+{\Huge\bfseries 69 : 33}\par\medskip
+Austrian versus Australian photos misclassified with the English photo template.\par\vspace{6mm}
+{\Huge\bfseries 314}\par\medskip
+Photos in four content-poor groups in the midpoint analysis.
+\column{0.48\textwidth}
+\begin{block}{What the midpoint found}
+Generic scenes such as concerts and windows carried fewer recognizable place cues. Scene stereotypes sometimes pulled the answer toward the wrong country.
+\end{block}
+\vspace{4mm}
+\textbf{Phase II question}\par
+Do learned image representations and neurons help explain these errors?
+\end{columns}
+\smallsource{Submitted Phase I midpoint presentation, Pair 2 findings, slides 6--7}
+\end{frame}
+
+\begin{frame}{Phase II: SpRAy found one cluster in real maps}
+\centering\includegraphics[width=0.98\linewidth,height=0.62\textheight,keepaspectratio]{assets/spray_spectra.png}
+\vspace{2mm}
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}\centering Synthetic fixed hot spots: \textbf{3 clusters}
+\column{0.48\textwidth}\centering Real Grad-CAM maps: \textbf{1 cluster per run}
+\end{columns}
+\vspace{3mm}
+No stable, fixed-position pattern emerged from the coarse $7\times7$ maps.
+\smallsource{Pair 1 SpRAy figure; real-run result also checked for the other three prompt runs}
+\end{frame}
+
+\begin{frame}{Phase II: text shifted while attention stayed similar}
+\begin{columns}[T,onlytextwidth]
+\column{0.62\textwidth}
+\centering\includegraphics[width=\linewidth,height=0.65\textheight,keepaspectratio]{../Pair 1/Vis4AI/figures/en_vs_de_austria_flips_avg.png}
+\column{0.35\textwidth}
+\textbf{71 Austrian flips}\par\smallskip
+Average Grad-CAM difference: maximum patch change $0.0036$.\par\medskip
+\textbf{Prompt distance}\par\smallskip
+Austria to Österreich: $0.031$\par
+Australia to Australien: $0.014$
+\end{columns}
+\vspace{4mm}
+Prompt vectors moved; the highlighted image patches remained similar. Token splitting alone does not establish cause.
+\smallsource{Pair 1 flip heatmaps and prompt embedding figure}
+\end{frame}
+
+\begin{frame}{Phase II: generic image groups had more errors}
+\vspace{3mm}
+\begin{center}
+\begin{tabular}{p{5.6cm}rr}
+\toprule
+\textbf{Visual subgroup} & \textbf{Photos} & \textbf{Error rate}\\
+\midrule
+AT interiors and details & 74 & \textbf{47\%}\\[1mm]
+AT people and events & 83 & 30\%\\[1mm]
+AT alpine mountains & 66 & 5\%\\[1mm]
+AU coast and bush & 80 & 5\%\\[1mm]
+AU field hockey & 22 & 0\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{2mm}
+Across nine groups, errors correlated with lower within-group similarity ($\rho=-0.88$), less with similarity to the closest other-country group ($\rho=-0.09$).
+\vspace{1mm}
+\begin{block}{Interpretation limit}
+These are exploratory groups: silhouette scores were only 0.05 (AT) and 0.07 (AU).
+\end{block}
+\smallsource{Pair 2 notebook, cells 24 and 28--30}
+\end{frame}
+
+\begin{frame}{Phase II: selected neurons showed weak evidence in errors}
+\begin{columns}[T,onlytextwidth]
+\column{0.61\textwidth}
+\centering\includegraphics[width=\linewidth,height=0.76\textheight,keepaspectratio]{assets/pair2_cell41.png}
+\column{0.36\textwidth}
+\vspace{2mm}
+\textbf{102 errors}\par\medskip
+67: missing correct-country evidence only\par\smallskip
+21: missing plus wrong-country evidence\par\smallskip
+14: wrong-country evidence only\par\medskip
+\textbf{88 / 102} involved weak correct-country evidence.
+\end{columns}
+\smallsource{Pair 2 notebook, selected last-block neuron analysis; observational evidence}
+\end{frame}
+
+\begin{frame}{What the investigations taught us}
+\vspace{3mm}
+\begin{block}{Model findings}
+Distinctive scenes often carry stronger country evidence. Generic scenes leave weaker evidence, so prompt wording can change the winner.
+\end{block}
+\vspace{4mm}
+\begin{block}{AI4Vis reflection}
+AI broadened ideas and accelerated code. Verification exposed outdated-code assumptions, a neuron-selection error, and premature interpretation.
+\end{block}
+\vspace{4mm}
+\centering\large Inspect images. Check real outputs. Treat AI explanations as hypotheses.
+\smallsource{Both pairs' results; AI interaction and reflection records}
+\end{frame}
+\end{document}
